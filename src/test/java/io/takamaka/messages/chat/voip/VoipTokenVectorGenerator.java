@@ -22,6 +22,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.takamaka.messages.call.CallCrypto;
+import io.takamaka.messages.call.PushSeal;
 import io.takamaka.messages.chat.constant.ChatServerEndpoints;
 import io.takamaka.messages.chat.core.NonceResponseBean;
 import io.takamaka.messages.chat.core.ServerInfoResponseBean;
@@ -38,6 +40,7 @@ import io.takamaka.wallet.utils.SeedGenerator;
 import io.takamaka.wallet.utils.SeededRandom;
 import io.takamaka.wallet.utils.TkmTextUtils;
 import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,6 +68,12 @@ import org.erdtman.jcs.JsonCanonicalizer;
  *
  * <p>Regenerate deliberately: run {@link #main} with the target path(s), e.g.
  * {@code src/test/resources/voip/java_voip_token_vectors.json} and the rsclient-flutter fixtures copy.</p>
+ *
+ * <p>It also generates {@code java_voip_push_key_vectors.json} ({@link #renderPushKey()}, DR-074 amendment 2 §3.1,
+ * §6): the sealed-ring pair {@code push_key} / {@code push_seal} in the signed content, with the same signer, nonce
+ * and audience. The seven-member file above is FROZEN: the amendment adds no case to it and changes none of its bytes
+ * ({@code VoipTokenVectorFileTest} pins its SHA-256). Regenerate the push-key file deliberately:
+ * {@code mvn -o test -Dtest=VoipTokenVectorFileTest -Dvoip.push.key.vectors.write=true}.</p>
  *
  * @author Giovanni Antino giovanni.antino@takamaka.io
  */
@@ -455,6 +464,259 @@ public final class VoipTokenVectorGenerator {
         si.put("manifest_1_6_expected_audience", (String) null);
         si.put("note", "A 1.6 server has no 'audience' member: a port must read it as no audience (null), never as an "
                 + "error and never as an empty string.");
+
+        DefaultPrettyPrinter pp = new DefaultPrettyPrinter();
+        pp.indentObjectsWith(new DefaultIndenter("  ", "\n"));
+        pp.indentArraysWith(new DefaultIndenter("  ", "\n"));
+        return M.writer(pp).writeValueAsString(root) + "\n";
+    }
+
+    // ==== DR-074 amendment 2: the sealed-ring pair (java_voip_push_key_vectors.json) ====================================
+
+    static final String PUSH_KEY_KEY = "push_key";
+    static final String PUSH_SEAL_KEY = "push_seal";
+    /** The field prime p = 2^255 - 19 (RFC 7748). */
+    static final BigInteger P25519 = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19));
+    /** A point of order 8 (the {@code low_order_order8} key of {@code call/push_seal_vectors_v1.json}). */
+    static final String ORDER8_HEX = "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800";
+
+    /**
+     * The fixed push key: {@code dev-1} of {@code call/push_seal_vectors_v1.json}, the {@code push_key} of
+     * {@code java_fcm_push_key_vectors.json} (row P1). The same install key on both routes, as a real install has.
+     */
+    static byte[] pushKeyBytes() {
+        return CallCrypto.x25519Public(CallCrypto.h("tkm-push/v1/vectors/device/dev-1".getBytes(StandardCharsets.US_ASCII)));
+    }
+
+    static String b64(byte[] b) {
+        return new String(UrlBase64.encode(b), StandardCharsets.US_ASCII);
+    }
+
+    /** {@code u} as 32 little-endian bytes (RFC 7748 §5). */
+    static byte[] le(BigInteger u) {
+        byte[] be = u.toByteArray();
+        byte[] out = new byte[32];
+        for (int i = 0; i < 32 && i < be.length; i++) {
+            out[i] = be[be.length - 1 - i];
+        }
+        return out;
+    }
+
+    /** {@code OK}, {@code ABSENT}, or the {@code PushSeal.validatePushKey} refusal reason. */
+    static String pushKeyCheck(String pushKey) {
+        if (pushKey == null) {
+            return "ABSENT";
+        }
+        try {
+            PushSeal.validatePushKey(pushKey);
+            return "OK";
+        } catch (PushSeal.PushSealException ex) {
+            return ex.getReason().name();
+        }
+    }
+
+    private static ObjectNode contentNode(String op, String aud, String vt, String env, String tp, String did,
+            String pushKey, String pushSeal) {
+        return M.valueToTree(new VoipTokenSignedContentBean(nonce(), op, aud, vt, env, tp, did, pushKey, pushSeal));
+    }
+
+    /** A content signed exactly as built, its verdict computed AND checked against the design's (a guard). */
+    private static ObjectNode pushCase(ArrayNode out, String name, String desc, String route, String routeOp,
+            ObjectNode content, String expected) throws Exception {
+        String canon = canonical(content);
+        ObjectNode envelope = envelope(content, sign(canon), VOIP_TYPE, CONTENT_KEY);
+        String v = verdict(envelope, routeOp, AUDIENCE);
+        if (!expected.equals(v)) {
+            throw new IllegalStateException(name + ": expected " + expected + ", got " + v);
+        }
+        ObjectNode c = out.addObject();
+        c.put("name", name);
+        c.put("desc", desc);
+        c.put("route", route);
+        JsonNode pk = content.get(PUSH_KEY_KEY);
+        c.put("push_key_check", pushKeyCheck(pk == null ? null : pk.asText()));
+        c.put("signed_canonical_jcs", canon);
+        c.put("signed_canonical_utf8_hex", HexFormat.of().formatHex(canon.getBytes(StandardCharsets.UTF_8)));
+        c.put("signature_b64url", envelope.get("signature").asText());
+        c.set("envelope_json", envelope);
+        c.put("expected", v);
+        if ("OK".equals(v)) {
+            c.put("push_key_id", VoipTokenRules.pushKeyId(pk.asText()));
+            c.put("token_hash", VoipTokenRules.tokenHash(content.get("env").asText(), content.get("tp").asText(),
+                    content.get("vt").asText()));
+        } else {
+            c.put("refused_at", VoipTokenRules.SIGNATURE_ERROR.equals(v) ? "signature" : "content_check");
+            c.put("nonce_consumed", false);
+        }
+        return c;
+    }
+
+    static ServerInfoResponseBean serverInfo18(List<String> fcmSuites, List<String> voipSuites) {
+        ServerInfoResponseBean s = new ServerInfoResponseBean();
+        s.setServerVersion("0.11.0-SNAPSHOT");
+        s.setProtocolCurrent("1.2");
+        s.setProtocolMajor(1);
+        s.setProtocolMinMinor(0);
+        s.setProtocolMaxMinor(2);
+        s.setManifestVersion(ServerInfoResponseBean.MANIFEST_VERSION_CURRENT);
+        s.setAudience(AUDIENCE);
+        s.setPushSealSuites(fcmSuites);
+        s.setVoipPushSealSuites(voipSuites);
+        return s;
+    }
+
+    /** The content of {@code java_voip_push_key_vectors.json} (DR-074 amendment 2 §3.1, §3.4, §6). */
+    public static String renderPushKey() throws Exception {
+        initKey();
+        final String reg = ChatServerEndpoints.REGISTER_VOIP_TOKEN;
+        final String unreg = ChatServerEndpoints.UNREGISTER_VOIP_TOKEN;
+        final String R = VoipTokenRules.OP_REGISTER;
+        final String U = VoipTokenRules.OP_UNREGISTER;
+        final String SB = VoipTokenRules.ENV_SANDBOX;
+        final String PR = VoipTokenRules.ENV_PRODUCTION;
+        final String SUITE = PushSeal.SUITE;
+        final byte[] pkBytes = pushKeyBytes();
+        final String PK = b64(pkBytes);
+        final String INV = VoipTokenRules.INVALID_PUSH_KEY;
+
+        ObjectNode root = M.createObjectNode();
+        root.put("version", "1.0.0");
+        root.put("generated_by", "VoipTokenVectorGenerator.java (renderPushKey)");
+        root.put("source", "Messages (Java reference)");
+        root.put("decision", "DR-074 amendment 2 (sealed iOS VoIP ring) section 3.1 / 3.4: push_key + push_seal in the "
+                + "signed registervoiptoken content, push_key_id in the response, serverinfo.voipPushSealSuites");
+
+        ObjectNode k = root.putObject("constants");
+        k.put("endpoint_register", reg);
+        k.put("endpoint_unregister", unreg);
+        k.put("message_type", VOIP_TYPE);
+        k.put("content_key", CONTENT_KEY);
+        k.put("push_key_key", PUSH_KEY_KEY);
+        k.put("push_seal_key", PUSH_SEAL_KEY);
+        k.put("push_key_id_key", "push_key_id");
+        k.put("serverinfo_key", "voipPushSealSuites");
+        k.put("suite", SUITE);
+        k.put("invalid_push_key", INV);
+        k.put("server_audience", AUDIENCE);
+        k.put("note", "The seven members of java_voip_token_vectors.json, plus push_key (Base64URL with '.' padding, "
+                + "32 bytes = 44 chars) and push_seal (the exact ASCII suite id). Both or neither, register only. Both "
+                + "are OMITTED from the signed content when null (NON_NULL on each field only; the seven keep their "
+                + "explicit null): a seven-member content is byte-identical to java_voip_token_vectors.json. Order of "
+                + "the checks, after the signature and every check of the seven: exactly one of the pair "
+                + "(INVALID_PUSH_KEY), the pair on unregister (VALIDATION_ERROR), push_seal not the suite "
+                + "(INVALID_PUSH_KEY), PushSeal.validatePushKey refuses (INVALID_PUSH_KEY; push_key_check names the "
+                + "reason: BAD_ENCODING, BAD_KEY_LENGTH, HIGH_BIT, NON_CANONICAL, LOW_ORDER). No refusal here "
+                + "consumes the nonce. push_key_id = lower hex of SHA3-256('tkm-push/v1/kid' || key)[0..8], computed "
+                + "by the server, echoed only when stored. A client sends the pair only to a server whose "
+                + "serverinfo.voipPushSealSuites lists the suite (NOT pushSealSuites, which is the FCM route's).");
+
+        ObjectNode ident = root.putObject("signer_identity");
+        ident.put("mnemonic", String.join(" ", MNEMONIC));
+        ident.put("key_index", KEY_INDEX);
+        ident.put("signer_public_key", signer);
+        root.set("nonce", M.valueToTree(nonce()));
+        ObjectNode pkIn = root.putObject("push_key_input");
+        pkIn.put("push_key", PK);
+        pkIn.put("push_key_hex", HexFormat.of().formatHex(pkBytes));
+        pkIn.put("push_key_id", PushSeal.kidHex(pkBytes));
+        pkIn.put("source", "dev-1 of call/push_seal_vectors_v1.json = push_key of java_fcm_push_key_vectors.json row P1");
+
+        // ---- accepted ----
+        ArrayNode ok = root.putArray("accepted_vectors");
+        pushCase(ok, "register_sandbox_sealed", "register_sandbox of java_voip_token_vectors.json plus the pair", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, PK, SUITE), "OK");
+        pushCase(ok, "register_production_sealed", "register_production plus the pair", reg, R,
+                contentNode(R, AUDIENCE, VT_64, PR, TOPIC, DID, PK, SUITE), "OK");
+        pushCase(ok, "register_token_200_sealed", "register_token_200 plus the pair", reg, R,
+                contentNode(R, AUDIENCE, VT_200, PR, TOPIC, DID, PK, SUITE), "OK");
+
+        // ---- refused (each signed as built: the refusal is the server's rule, never a broken fixture) ----
+        ArrayNode ref = root.putArray("refusal_vectors");
+        pushCase(ref, "only_push_key", "push_key without push_seal", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, PK, null), INV);
+        pushCase(ref, "only_push_seal", "push_seal without push_key", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, null, SUITE), INV);
+        pushCase(ref, "wrong_suite", "push_seal = tkm-push/v2 (not a supported suite)", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, PK, "tkm-push/v2"), INV);
+        pushCase(ref, "suite_case_differs", "push_seal = TKM-PUSH/V1: matched exactly, never normalised", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, PK, SUITE.toUpperCase()), INV);
+        pushCase(ref, "bad_encoding_std_base64", "the key in java.util.Base64 standard form ('=' padding)", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, java.util.Base64.getEncoder().encodeToString(pkBytes),
+                        SUITE), INV);
+        pushCase(ref, "bad_encoding_missing_padding", "the '.' padding dropped (43 characters)", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, PK.substring(0, PK.length() - 1), SUITE), INV);
+        pushCase(ref, "wrong_length_31", "a key of 31 bytes", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, b64(Arrays.copyOf(pkBytes, 31)), SUITE), INV);
+        pushCase(ref, "wrong_length_33", "a key of 33 bytes", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, b64(Arrays.copyOf(pkBytes, 33)), SUITE), INV);
+        byte[] hb = pkBytes.clone();
+        hb[31] |= (byte) 0x80;
+        pushCase(ref, "high_bit_set", "the key with bit 255 set (never masked)", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, b64(hb), SUITE), INV);
+        pushCase(ref, "non_canonical_p_plus_9", "u = p + 9 (u >= p: the base point 9 in disguise)", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, b64(le(P25519.add(BigInteger.valueOf(9)))), SUITE), INV);
+        pushCase(ref, "non_canonical_p", "u = p (0 in disguise): NON_CANONICAL before LOW_ORDER", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, b64(le(P25519)), SUITE), INV);
+        pushCase(ref, "low_order_u0", "u = 0", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, b64(new byte[32]), SUITE), INV);
+        pushCase(ref, "low_order_order8", "a point of order 8", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, b64(HexFormat.of().parseHex(ORDER8_HEX)), SUITE), INV);
+        pushCase(ref, "pair_on_unregister", "a valid pair on unregistervoiptoken: the pair is for register only", unreg,
+                U, contentNode(U, AUDIENCE, VT_64, SB, TOPIC, DID, PK, SUITE), VoipTokenRules.VALIDATION_ERROR);
+        // the order of the checks, pinned by the cases where two rules fail at once
+        pushCase(ref, "order_seven_first", "an uppercase vt AND a low-order key: the seven's check speaks first", reg, R,
+                contentNode(R, AUDIENCE, VT_64.toUpperCase(), SB, TOPIC, DID, b64(new byte[32]), SUITE),
+                VoipTokenRules.VALIDATION_ERROR);
+        pushCase(ref, "order_aud_first", "another network's aud AND only push_key: AUD_MISMATCH first", reg, R,
+                contentNode(R, OTHER_AUDIENCE, VT_64, SB, TOPIC, DID, PK, null), VoipTokenRules.AUD_MISMATCH);
+        pushCase(ref, "order_one_of_pair_before_unregister", "only push_key on unregister: both-or-neither first", unreg,
+                U, contentNode(U, AUDIENCE, VT_64, SB, TOPIC, DID, PK, null), INV);
+        pushCase(ref, "order_unregister_before_suite", "the pair with a wrong suite on unregister: register-only first",
+                unreg, U, contentNode(U, AUDIENCE, VT_64, SB, TOPIC, DID, PK, "tkm-push/v2"),
+                VoipTokenRules.VALIDATION_ERROR);
+        pushCase(ref, "order_suite_before_key", "a wrong suite AND a low-order key: the suite first", reg, R,
+                contentNode(R, AUDIENCE, VT_64, SB, TOPIC, DID, b64(new byte[32]), "tkm-push/v2"), INV);
+
+        // ---- what a server WITHOUT the amendment does with an accepted envelope (the client's retry trigger) ----
+        ArrayNode old = root.putArray("old_server_vectors");
+        for (JsonNode a : ok) {
+            ObjectNode env = ((ObjectNode) a.get("envelope_json")).deepCopy();
+            ObjectNode content = (ObjectNode) env.get(CONTENT_KEY);
+            content.remove(PUSH_KEY_KEY);
+            content.remove(PUSH_SEAL_KEY);
+            String v = verdict(env, R, AUDIENCE);
+            if (!VoipTokenRules.SIGNATURE_ERROR.equals(v)) {
+                throw new IllegalStateException("old server view of " + a.get("name").asText() + ": " + v);
+            }
+            ObjectNode o = old.addObject();
+            o.put("name", a.get("name").asText() + "_old_server_view");
+            o.put("desc", "the accepted envelope as an older server re-derives it: its bean drops the two unknown "
+                    + "keys, so the canonical form lacks them and the signature over the nine fails. Never stored; "
+                    + "the nonce is not spent; the client retries ONCE without the pair");
+            o.put("of_accepted_vector", a.get("name").asText());
+            o.put("rederived_canonical_jcs", canonical(content));
+            o.put("expected", v);
+        }
+
+        // ---- response ----
+        ObjectNode resp = root.putObject("response_vectors");
+        resp.put("stored_json", TkmTextUtils.getJacksonMapper().writeValueAsString(
+                VoipTokenResponseBean.success("registered", 1_700_000_000_123L, PushSeal.kidHex(pkBytes))));
+        resp.put("not_stored_json", TkmTextUtils.getJacksonMapper().writeValueAsString(
+                VoipTokenResponseBean.success("registered", 1_700_000_000_123L)));
+        resp.put("note", "push_key_id present only when the server stored the key; absent otherwise (never null). "
+                + "The answer without it is byte-identical to the answer before the amendment.");
+
+        // ---- serverinfo ----
+        ObjectNode si = root.putObject("serverinfo_vectors");
+        si.set("fcm_and_voip", M.valueToTree(serverInfo18(List.of(SUITE), List.of(SUITE))));
+        si.set("fcm_only", M.valueToTree(serverInfo18(List.of(SUITE), null)));
+        si.set("neither", M.valueToTree(serverInfo18(null, null)));
+        si.set("voip_empty_list", M.valueToTree(serverInfo18(List.of(SUITE), List.of())));
+        si.put("note", "voipPushSealSuites is advertised only when the APNs VoIP sender is ON and the build seals VoIP; "
+                + "absent (never [] or null) otherwise. fcm_only is today's TEST/PROD shape: pushSealSuites listed, "
+                + "voipPushSealSuites absent, so the client sends NO pair at registervoiptoken. A client keeps the "
+                + "member in three states per endpoint: unknown (not read), none, listed.");
 
         DefaultPrettyPrinter pp = new DefaultPrettyPrinter();
         pp.indentObjectsWith(new DefaultIndenter("  ", "\n"));

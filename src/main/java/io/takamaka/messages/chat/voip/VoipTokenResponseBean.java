@@ -15,6 +15,7 @@
  */
 package io.takamaka.messages.chat.voip;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -42,6 +43,21 @@ public class VoipTokenResponseBean {
     private Long registrationTime;
 
     /**
+     * DR-074 amendment 2 §3.1: the key id of the push key the server STORED for this registration, lower hex of
+     * {@code PushSeal.kid} (16 characters, {@link VoipTokenRules#pushKeyId}), computed by the server itself. Echoed only
+     * when stored; OMITTED otherwise ({@code NON_NULL} on this field only), so every existing answer serialises
+     * byte-identically. The echo is the device's proof that its VoIP ring will be sealed («acked», §4.4).
+     */
+    @JsonProperty("push_key_id")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String pushKeyId;
+
+    /** The answer without {@code push_key_id} (the form before DR-074 amendment 2); existing callers compile unchanged. */
+    public VoipTokenResponseBean(boolean success, String message, String errorCode, Long registrationTime) {
+        this(success, message, errorCode, registrationTime, null);
+    }
+
+    /**
      * True when the refusal is {@code RATE_LIMIT_EXCEEDED}: the request was not judged and its nonce was not spent.
      * Retry later with a fresh nonce; never treat it as a final failure. Not a wire member.
      */
@@ -52,6 +68,11 @@ public class VoipTokenResponseBean {
 
     public static VoipTokenResponseBean success(String message, Long registrationTime) {
         return new VoipTokenResponseBean(true, message, null, registrationTime);
+    }
+
+    /** A success that echoes the stored key's id (DR-074 amendment 2 §3.1); {@code pushKeyId} null = nothing stored. */
+    public static VoipTokenResponseBean success(String message, Long registrationTime, String pushKeyId) {
+        return new VoipTokenResponseBean(true, message, null, registrationTime, pushKeyId);
     }
 
     public static VoipTokenResponseBean error(String errorCode, String message) {

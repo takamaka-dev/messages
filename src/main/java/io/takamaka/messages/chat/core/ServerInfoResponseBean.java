@@ -256,6 +256,39 @@ public class ServerInfoResponseBean {
     private java.util.List<String> pushSealSuites;
 
     /**
+     * DR-074 amendment 2 §3.4: the sealed-push suites this server seals the iOS VoIP ring with, e.g.
+     * {@code ["tkm-push/v1"]} ({@code io.takamaka.messages.call.PushSeal.SUITE}). Advertised ONLY when the server's
+     * APNs VoIP sender is ON and this build seals VoIP; otherwise absent. Wire name {@code voipPushSealSuites}
+     * (camelCase, as every other manifest field); OMITTED when null or empty ({@code NON_EMPTY} on this field only),
+     * so every existing manifest serialises byte-identically.
+     *
+     * <p><b>Not {@link #pushSealSuites}.</b> That member speaks for {@code registerfcmtoken} only. A server that
+     * advertises it but not this one refuses a VoIP content carrying the signed pair with {@code SIGNATURE_ERROR}
+     * (the bean drops the unknown keys, so the re-derived canonical form lacks them). A client sends
+     * {@code push_key} / {@code push_seal} at {@code registervoiptoken} only when THIS list holds its suite.</p>
+     *
+     * <p>The client keeps the value per endpoint in three states (DR-063 §4.4): unknown (not read, or the read
+     * failed: never drop a key because of it), none (absent or empty), listed. Unsigned, like the whole manifest.</p>
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    private java.util.List<String> voipPushSealSuites;
+
+    /**
+     * The manifest without {@link #voipPushSealSuites} (the field set of DR-063); kept explicitly so existing callers
+     * (rschat's {@code serverinfo} route) compile unchanged.
+     */
+    public ServerInfoResponseBean(String serverVersion, String protocolCurrent, int protocolMajor, int protocolMinMinor,
+            int protocolMaxMinor, String manifestVersion, long maxFramePayloadLength, long maxAttachmentSizeBytes,
+            int messageBurst, int messagePerMinute, long editDeleteWindowMs, java.util.Set<String> supportedRoutes,
+            long maxEncryptedContentSizeBytes, io.takamaka.messages.chat.profile.ProfileLimitsBean profile,
+            String audience, java.util.Set<String> fcmTokenCapabilities, java.util.List<String> pushSealSuites) {
+        this(serverVersion, protocolCurrent, protocolMajor, protocolMinMinor, protocolMaxMinor, manifestVersion,
+                maxFramePayloadLength, maxAttachmentSizeBytes, messageBurst, messagePerMinute, editDeleteWindowMs,
+                supportedRoutes, maxEncryptedContentSizeBytes, profile, audience, fcmTokenCapabilities, pushSealSuites,
+                null);
+    }
+
+    /**
      * The manifest without {@link #pushSealSuites} (the 1.8 field set); kept explicitly so existing callers (rschat's
      * {@code serverinfo} route) compile unchanged.
      */
