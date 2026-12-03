@@ -16,6 +16,7 @@
 package io.takamaka.messages.chat.voip;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import io.takamaka.messages.call.PushSeal;
 import io.takamaka.messages.exception.ChatMessageException;
 import io.takamaka.messages.utils.CHAT_MESSAGE_TYPES;
 import io.takamaka.messages.utils.ChatCryptoUtils;
@@ -83,6 +84,12 @@ public final class VoipTokenRules {
     public static final String USER_NOT_REGISTERED = "USER_NOT_REGISTERED";
     /** The action itself failed after every check passed (a server fault). */
     public static final String VOIP_TOKEN_ERROR = "VOIP_TOKEN_ERROR";
+    /**
+     * DR-074 amendment 2 §3.1: the signed {@code push_key} / {@code push_seal} pair is refused: only one of the two,
+     * a suite other than {@code PushSeal.SUITE}, or a key {@code PushSeal.validatePushKey} refuses. The same string
+     * as the FCM route's code. The nonce is NOT spent.
+     */
+    public static final String INVALID_PUSH_KEY = "INVALID_PUSH_KEY";
 
     /** A refusal of the content check: the code and a message that names the member, never its value. */
     public record Refusal(String code, String message) {
@@ -110,7 +117,11 @@ public final class VoipTokenRules {
 
     /**
      * The content check of §5.5, steps 5 to 8, in that order: every member present, {@code op} equal to the route's,
-     * {@code aud} equal to this server's, then the patterns on the strings as sent. To be run AFTER the signature.
+     * {@code aud} equal to this server's, then the patterns on the strings as sent; then (DR-074 amendment 2 §3.1, the
+     * new step between 8 and 9) the push-key pair, in this order: exactly one of the two present
+     * ({@link #INVALID_PUSH_KEY}), the pair on {@code unregister} ({@link #VALIDATION_ERROR}), a suite other than
+     * {@code PushSeal.SUITE} ({@link #INVALID_PUSH_KEY}), a key {@code PushSeal.validatePushKey} refuses
+     * ({@link #INVALID_PUSH_KEY}, the reason's name in the message, never the value). To be run AFTER the signature.
      * Reads nothing but its arguments.
      *
      * @param content the parsed signed content (may be null)
@@ -164,7 +175,52 @@ public final class VoipTokenRules {
         if (!isDid(content.getDid())) {
             return new Refusal(VALIDATION_ERROR, "did must match [A-Za-z0-9._-]{8,128}");
         }
+        return checkPushKeyPair(content.getPushKey(), content.getPushSeal(), content.getOp());
+    }
+
+    /**
+     * The push-key part of {@link #check} (DR-074 amendment 2 §3.1), run only after every earlier check passed: both
+     * or neither, register only, the suite, then {@code PushSeal.validatePushKey} (BAD_ENCODING, BAD_KEY_LENGTH,
+     * HIGH_BIT, NON_CANONICAL, LOW_ORDER). The messages name the member or the reason, never the value.
+     *
+     * @return null when the pair is absent or valid, else the refusal
+     */
+    static Refusal checkPushKeyPair(String pushKey, String pushSeal, String op) {
+        if (pushKey == null && pushSeal == null) {
+            return null;
+        }
+        if (pushKey == null || pushSeal == null) {
+            return new Refusal(INVALID_PUSH_KEY, "push_key and push_seal come together");
+        }
+        if (!OP_REGISTER.equals(op)) {
+            return new Refusal(VALIDATION_ERROR, "push_key is for register only");
+        }
+        if (!PushSeal.SUITE.equals(pushSeal)) {
+            return new Refusal(INVALID_PUSH_KEY, "push_seal is not a supported suite");
+        }
+        try {
+            PushSeal.validatePushKey(pushKey);
+        } catch (PushSeal.PushSealException ex) {
+            return new Refusal(INVALID_PUSH_KEY, "push_key refused: " + ex.getReason().name());
+        }
         return null;
+    }
+
+    /**
+     * The {@code push_key_id} the server echoes when it stored the key (DR-074 amendment 2 §3.1): the lower hex of
+     * {@code PushSeal.kid}, 16 characters, via {@code PushSeal.kidHex}. Pure.
+     *
+     * @param pushKey the {@code push_key} as sent (Base64URL, {@code .} padding)
+     * @return the key id, lower hex
+     * @throws IllegalArgumentException when the key does not pass {@code PushSeal.validatePushKey} (the message names
+     * the reason, never the value)
+     */
+    public static String pushKeyId(String pushKey) {
+        try {
+            return PushSeal.kidHex(PushSeal.validatePushKey(pushKey));
+        } catch (PushSeal.PushSealException ex) {
+            throw new IllegalArgumentException("push_key refused: " + ex.getReason().name());
+        }
     }
 
     /**

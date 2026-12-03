@@ -928,8 +928,21 @@ public class ChatCryptoUtils {
      * @param did the per-install id (the FCM {@code device_id})
      */
     public static final VoipTokenRequestBean getSignedVoipTokenRequest(NonceResponseBean nonceResponseBean, String op, String aud, String vt, String env, String tp, String did, InstanceWalletKeystoreInterface signIwk, int sigIwkIndex) throws MessageException {
+        return getSignedVoipTokenRequest(nonceResponseBean, op, aud, vt, env, tp, did, null, null, signIwk, sigIwkIndex);
+    }
+
+    /**
+     * DR-074 amendment 2 §3.1: the same request, with the optional sealed-ring pair. {@code pushKey} and
+     * {@code pushSeal} null = the seven-member content, byte-identical to the overload without them. Nothing is
+     * validated here either: send the pair only on {@code register}, both or neither, and only to a server whose
+     * {@code serverinfo.voipPushSealSuites} lists {@code pushSeal} (an older server answers {@code SIGNATURE_ERROR}).
+     *
+     * @param pushKey the install's X25519 push public key, Base64URL with {@code .} padding (32 bytes), or null
+     * @param pushSeal the suite id {@code tkm-push/v1}, or null
+     */
+    public static final VoipTokenRequestBean getSignedVoipTokenRequest(NonceResponseBean nonceResponseBean, String op, String aud, String vt, String env, String tp, String did, String pushKey, String pushSeal, InstanceWalletKeystoreInterface signIwk, int sigIwkIndex) throws MessageException {
         try {
-            VoipTokenSignedContentBean content = new VoipTokenSignedContentBean(nonceResponseBean, op, aud, vt, env, tp, did);
+            VoipTokenSignedContentBean content = new VoipTokenSignedContentBean(nonceResponseBean, op, aud, vt, env, tp, did, pushKey, pushSeal);
             String messageSignature = SimpleRequestHelper.signChatMessage(SimpleRequestHelper.getCanonicalJson(content), signIwk, sigIwkIndex);
             return new VoipTokenRequestBean(
                     content,
