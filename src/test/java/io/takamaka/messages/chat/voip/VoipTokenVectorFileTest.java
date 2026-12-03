@@ -17,6 +17,7 @@ package io.takamaka.messages.chat.voip;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.takamaka.messages.chat.core.ServerInfoResponseBean;
 import io.takamaka.messages.utils.ChatSignatureVerifier;
 import java.io.InputStream;
@@ -50,6 +51,17 @@ class VoipTokenVectorFileTest {
     static String text;
     static JsonNode root;
 
+    /**
+     * DR-074 amendment 2: the seven-member file is FROZEN (the Dart port copies it byte for byte). Its SHA-256 at
+     * Messages d8ddd8d; a change here means the amendment broke the seven-member canonical form.
+     */
+    static final String FROZEN_SHA256 = "be191823036475855973aae3100ab9f85c46f58cf2489a2b81bfe1fd12c310fb";
+
+    static final String PUSH_RESOURCE = "/voip/java_voip_push_key_vectors.json";
+    static final Path PUSH_SOURCE = Paths.get("src/test/resources/voip/java_voip_push_key_vectors.json");
+    static String pushText;
+    static JsonNode pushRoot;
+
     @BeforeAll
     static void load() throws Exception {
         if (Boolean.getBoolean("voip.vectors.write")) {
@@ -63,6 +75,181 @@ class VoipTokenVectorFileTest {
             }
         }
         root = M.readTree(text);
+        if (Boolean.getBoolean("voip.push.key.vectors.write")) {
+            Files.createDirectories(PUSH_SOURCE.getParent());
+            Files.writeString(PUSH_SOURCE, VoipTokenVectorGenerator.renderPushKey());
+            pushText = Files.readString(PUSH_SOURCE);
+        } else {
+            try (InputStream in = VoipTokenVectorFileTest.class.getResourceAsStream(PUSH_RESOURCE)) {
+                assertNotNull(in, "missing " + PUSH_RESOURCE + " — run with -Dvoip.push.key.vectors.write=true");
+                pushText = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+        pushRoot = M.readTree(pushText);
+    }
+
+    private static String sha256(String s) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static Map<String, JsonNode> pushByName(String array) {
+        Map<String, JsonNode> m = new HashMap<>();
+        for (JsonNode c : pushRoot.get(array)) {
+            assertNull(m.put(c.get("name").asText(), c), "duplicate case name");
+        }
+        return m;
+    }
+
+    @Test
+    void sevenMemberFile_isFrozen_byteForByte() throws Exception {
+        assertEquals(FROZEN_SHA256, sha256(text), "the committed seven-member file changed");
+        assertEquals(FROZEN_SHA256, sha256(VoipTokenVectorGenerator.render()),
+                "the generator no longer reproduces the frozen seven-member file");
+    }
+
+    @Test
+    void pushKeyFile_equalsTheReferenceOutput() throws Exception {
+        assertEquals(VoipTokenVectorGenerator.renderPushKey(), pushText,
+                "push-key vectors drifted from the Java reference: regenerate deliberately "
+                + "(-Dvoip.push.key.vectors.write=true)");
+        assertTrue(StandardCharsets.US_ASCII.newEncoder().canEncode(pushText), "the vector file is ASCII");
+        assertFalse(pushText.contains("\r"), "LF only");
+    }
+
+    @Test
+    void pushKeyFile_reusesTheFcmPushKey_andTheSameSigner() throws Exception {
+        JsonNode fcm;
+        try (InputStream in = VoipTokenVectorFileTest.class.getResourceAsStream("/java_fcm_push_key_vectors.json")) {
+            assertNotNull(in);
+            fcm = M.readTree(in);
+        }
+        JsonNode p1 = null;
+        for (JsonNode r : fcm.get("vectors")) {
+            if ("P1".equals(r.get("id").asText())) {
+                p1 = r;
+            }
+        }
+        assertNotNull(p1);
+        JsonNode in = pushRoot.get("push_key_input");
+        assertEquals(p1.get("push_key").asText(), in.get("push_key").asText());
+        assertEquals(p1.get("push_key_id").asText(), in.get("push_key_id").asText());
+        assertEquals(root.get("signer_identity"), pushRoot.get("signer_identity"));
+        assertEquals(root.get("nonce"), pushRoot.get("nonce"));
+        JsonNode k = pushRoot.get("constants");
+        assertEquals("push_key", k.get("push_key_key").asText());
+        assertEquals("push_seal", k.get("push_seal_key").asText());
+        assertEquals("push_key_id", k.get("push_key_id_key").asText());
+        assertEquals("voipPushSealSuites", k.get("serverinfo_key").asText());
+        assertEquals("tkm-push/v1", k.get("suite").asText());
+        assertEquals("INVALID_PUSH_KEY", k.get("invalid_push_key").asText());
+    }
+
+    @Test
+    void pushKeyAcceptedVectors_verify_passTheCheck_andEchoTheKid() throws Exception {
+        Map<String, JsonNode> ok = pushByName("accepted_vectors");
+        assertEquals(java.util.Set.of("register_sandbox_sealed", "register_production_sealed", "register_token_200_sealed"),
+                ok.keySet());
+        Map<String, JsonNode> seven = byName("positive_vectors");
+        String signer = pushRoot.get("signer_identity").get("signer_public_key").asText();
+        String kid = pushRoot.get("push_key_input").get("push_key_id").asText();
+        for (JsonNode c : ok.values()) {
+            String name = c.get("name").asText();
+            assertEquals("OK", c.get("expected").asText(), name);
+            assertEquals("OK", c.get("push_key_check").asText(), name);
+            assertEquals("OK", VoipTokenVectorGenerator.verdict(c.get("envelope_json"), VoipTokenRules.OP_REGISTER,
+                    "rschat:rig1"), name);
+            String canon = c.get("signed_canonical_jcs").asText();
+            assertTrue(ChatSignatureVerifier.verifyEd25519(signer, c.get("signature_b64url").asText(), canon).isValid(), name);
+            assertEquals(kid, c.get("push_key_id").asText(), name);
+            assertTrue(canon.contains(",\"push_key\":\"" + pushRoot.get("push_key_input").get("push_key").asText()
+                    + "\",\"push_seal\":\"tkm-push/v1\",\"tp\":\""), name + ": " + canon);
+            // the same content without the pair IS the frozen seven-member canonical form
+            JsonNode twin = seven.get(name.replace("_sealed", ""));
+            assertNotNull(twin, name);
+            ObjectNode content = ((ObjectNode) c.get("envelope_json").get("voip_token_signed_content")).deepCopy();
+            content.remove("push_key");
+            content.remove("push_seal");
+            assertEquals(twin.get("signed_canonical_jcs").asText(),
+                    new org.erdtman.jcs.JsonCanonicalizer(M.writeValueAsString(content)).getEncodedString(), name);
+            assertEquals(twin.get("token_hash").asText(), c.get("token_hash").asText(), name);
+        }
+    }
+
+    @Test
+    void pushKeyRefusalVectors_haveTheVerdictOfTheDesign() throws Exception {
+        Map<String, JsonNode> ref = pushByName("refusal_vectors");
+        Map<String, String[]> want = new HashMap<>();   // {code, push_key_check}
+        want.put("only_push_key", new String[]{"INVALID_PUSH_KEY", "OK"});
+        want.put("only_push_seal", new String[]{"INVALID_PUSH_KEY", "ABSENT"});
+        want.put("wrong_suite", new String[]{"INVALID_PUSH_KEY", "OK"});
+        want.put("suite_case_differs", new String[]{"INVALID_PUSH_KEY", "OK"});
+        want.put("bad_encoding_std_base64", new String[]{"INVALID_PUSH_KEY", "BAD_ENCODING"});
+        want.put("bad_encoding_missing_padding", new String[]{"INVALID_PUSH_KEY", "BAD_ENCODING"});
+        want.put("wrong_length_31", new String[]{"INVALID_PUSH_KEY", "BAD_KEY_LENGTH"});
+        want.put("wrong_length_33", new String[]{"INVALID_PUSH_KEY", "BAD_KEY_LENGTH"});
+        want.put("high_bit_set", new String[]{"INVALID_PUSH_KEY", "HIGH_BIT"});
+        want.put("non_canonical_p_plus_9", new String[]{"INVALID_PUSH_KEY", "NON_CANONICAL"});
+        want.put("non_canonical_p", new String[]{"INVALID_PUSH_KEY", "NON_CANONICAL"});
+        want.put("low_order_u0", new String[]{"INVALID_PUSH_KEY", "LOW_ORDER"});
+        want.put("low_order_order8", new String[]{"INVALID_PUSH_KEY", "LOW_ORDER"});
+        want.put("pair_on_unregister", new String[]{"VALIDATION_ERROR", "OK"});
+        want.put("order_seven_first", new String[]{"VALIDATION_ERROR", "LOW_ORDER"});
+        want.put("order_aud_first", new String[]{"AUD_MISMATCH", "OK"});
+        want.put("order_one_of_pair_before_unregister", new String[]{"INVALID_PUSH_KEY", "OK"});
+        want.put("order_unregister_before_suite", new String[]{"VALIDATION_ERROR", "OK"});
+        want.put("order_suite_before_key", new String[]{"INVALID_PUSH_KEY", "LOW_ORDER"});
+        assertEquals(want.keySet(), ref.keySet());
+        String signer = pushRoot.get("signer_identity").get("signer_public_key").asText();
+        for (JsonNode c : ref.values()) {
+            String name = c.get("name").asText();
+            assertEquals(want.get(name)[0], c.get("expected").asText(), name);
+            assertEquals(want.get(name)[1], c.get("push_key_check").asText(), name);
+            assertEquals(want.get(name)[0], VoipTokenVectorGenerator.verdict(c.get("envelope_json"), routeOp(c),
+                    "rschat:rig1"), name);
+            assertEquals("content_check", c.get("refused_at").asText(), name);
+            assertFalse(c.get("nonce_consumed").asBoolean(), name);
+            assertFalse(c.has("push_key_id"), name);
+            // a valid signature over the recorded canonical form: the refusal is the server's rule
+            assertTrue(ChatSignatureVerifier.verifyEd25519(signer, c.get("signature_b64url").asText(),
+                    c.get("signed_canonical_jcs").asText()).isValid(), name);
+        }
+        // one of the pair: the absent member is ABSENT from the signed bytes, never "null"
+        assertFalse(ref.get("only_push_key").get("signed_canonical_jcs").asText().contains("push_seal"));
+        assertFalse(ref.get("only_push_seal").get("signed_canonical_jcs").asText().contains("push_key"));
+    }
+
+    @Test
+    void pushKeyOldServerVectors_areSignatureErrors() throws Exception {
+        Map<String, JsonNode> old = pushByName("old_server_vectors");
+        Map<String, JsonNode> ok = pushByName("accepted_vectors");
+        Map<String, JsonNode> seven = byName("positive_vectors");
+        assertEquals(ok.size(), old.size());
+        for (JsonNode o : old.values()) {
+            assertEquals(VoipTokenRules.SIGNATURE_ERROR, o.get("expected").asText());
+            String of = o.get("of_accepted_vector").asText();
+            assertTrue(ok.containsKey(of));
+            // what the older server re-derives is exactly the seven-member form, which the client did not sign
+            assertEquals(seven.get(of.replace("_sealed", "")).get("signed_canonical_jcs").asText(),
+                    o.get("rederived_canonical_jcs").asText(), of);
+        }
+    }
+
+    @Test
+    void pushKeyResponseAndServerInfoVectors() throws Exception {
+        JsonNode resp = pushRoot.get("response_vectors");
+        String kid = pushRoot.get("push_key_input").get("push_key_id").asText();
+        assertEquals("{\"success\":true,\"message\":\"registered\",\"error_code\":null,\"registration_time\":1700000000123,"
+                + "\"push_key_id\":\"" + kid + "\"}", resp.get("stored_json").asText());
+        assertEquals("{\"success\":true,\"message\":\"registered\",\"error_code\":null,\"registration_time\":1700000000123}",
+                resp.get("not_stored_json").asText());
+        JsonNode si = pushRoot.get("serverinfo_vectors");
+        assertEquals(java.util.List.of("tkm-push/v1"),
+                M.treeToValue(si.get("fcm_and_voip"), ServerInfoResponseBean.class).getVoipPushSealSuites());
+        for (String absent : new String[]{"fcm_only", "neither", "voip_empty_list"}) {
+            assertFalse(si.get(absent).has("voipPushSealSuites"), absent);
+            assertNull(M.treeToValue(si.get(absent), ServerInfoResponseBean.class).getVoipPushSealSuites(), absent);
+        }
+        assertTrue(si.get("fcm_only").has("pushSealSuites"), "today's TEST/PROD shape lists the FCM suite only");
     }
 
     private static Map<String, JsonNode> byName(String array) {

@@ -186,4 +186,58 @@ class ServerInfoManifestTest {
         assertNull(back.getFcmTokenCapabilities(), "a pre-1.8 server stores no cap: the client must send none");
         assertEquals("rschat:rig1", back.getAudience());
     }
+
+    /**
+     * DR-074 amendment 2 §3.4: a 1.8 manifest of today (TEST/PROD: {@code pushSealSuites} listed, no
+     * {@code voipPushSealSuites}) parses with the VoIP member absent = «none»: the client sends no pair at
+     * {@code registervoiptoken}.
+     */
+    @Test
+    void aManifestWithoutVoipPushSealSuites_parsesAsAbsent() throws Exception {
+        String today = "{\"serverVersion\":\"0.11.0\",\"manifestVersion\":\"1.8\",\"audience\":\"rschat:rig1\","
+                + "\"fcmTokenCapabilities\":[\"calls\"],\"pushSealSuites\":[\"tkm-push/v1\"]}";
+
+        ServerInfoResponseBean back = mapper.readValue(today, ServerInfoResponseBean.class);
+
+        assertNull(back.getVoipPushSealSuites(), "the FCM suite list says nothing about the VoIP route");
+        assertEquals(java.util.List.of("tkm-push/v1"), back.getPushSealSuites());
+    }
+
+    /** Absent member ⇒ the serialised manifest is byte-identical to the one before the member existed. */
+    @Test
+    void voipPushSealSuites_nullOrEmpty_isOmitted_soTheManifestIsUnchanged() throws Exception {
+        java.util.Set<String> routes = new java.util.TreeSet<>(java.util.List.of("messages", "registervoiptoken"));
+        ServerInfoResponseBean viaOld17 = new ServerInfoResponseBean("0.11.0", "1.2", 1, 0, 2, "1.8", 1L, 2L, 3, 4, 5L,
+                routes, 6L, null, "rschat:rig1", java.util.Set.of("calls"), java.util.List.of("tkm-push/v1"));
+        ServerInfoResponseBean viaOld16 = new ServerInfoResponseBean("0.11.0", "1.2", 1, 0, 2, "1.8", 1L, 2L, 3, 4, 5L,
+                routes, 6L, null, "rschat:rig1", java.util.Set.of("calls"));
+        String json17 = mapper.writeValueAsString(viaOld17);
+        // today's wire form, spelled out: every member in declaration order, no voipPushSealSuites
+        assertEquals("{\"serverVersion\":\"0.11.0\",\"protocolCurrent\":\"1.2\",\"protocolMajor\":1,"
+                + "\"protocolMinMinor\":0,\"protocolMaxMinor\":2,\"manifestVersion\":\"1.8\",\"maxFramePayloadLength\":1,"
+                + "\"maxAttachmentSizeBytes\":2,\"messageBurst\":3,\"messagePerMinute\":4,\"editDeleteWindowMs\":5,"
+                + "\"supportedRoutes\":[\"messages\",\"registervoiptoken\"],\"maxEncryptedContentSizeBytes\":6,"
+                + "\"profile\":null,\"audience\":\"rschat:rig1\",\"fcmTokenCapabilities\":[\"calls\"],"
+                + "\"pushSealSuites\":[\"tkm-push/v1\"]}", json17);
+        assertNull(viaOld17.getVoipPushSealSuites());
+        assertNull(viaOld16.getVoipPushSealSuites());
+        assertNull(viaOld16.getPushSealSuites());
+        viaOld17.setVoipPushSealSuites(java.util.List.of());
+        assertEquals(json17, mapper.writeValueAsString(viaOld17), "an empty list is omitted too, never []");
+    }
+
+    @Test
+    void voipPushSealSuitesRoundTripsUnderItsWireName() throws Exception {
+        ServerInfoResponseBean bean = new ServerInfoResponseBean();
+        bean.setManifestVersion(ServerInfoResponseBean.MANIFEST_VERSION_CURRENT);
+        bean.setVoipPushSealSuites(java.util.List.of("tkm-push/v1"));
+
+        String json = mapper.writeValueAsString(bean);
+        assertTrue(json.contains("\"voipPushSealSuites\":[\"tkm-push/v1\"]"), json);
+        assertTrue(!json.contains("\"pushSealSuites\""), "the FCM member stays absent: " + json);
+
+        ServerInfoResponseBean back = mapper.readValue(json, ServerInfoResponseBean.class);
+        assertEquals(java.util.List.of("tkm-push/v1"), back.getVoipPushSealSuites());
+        assertNull(back.getPushSealSuites());
+    }
 }
