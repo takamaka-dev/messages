@@ -2,3 +2,5 @@
 src/test/resources/call/call_vectors_v1.json text eol=lf
 src/test/resources/call/push_seal_vectors_v1.json text eol=lf
 src/test/resources/java_fcm_push_key_vectors.json text eol=lf
+# DR-074 J1 + amendment 2 (Iris §7.236 MEDIUM-1): the VoIP token vectors are SHA-256 pinned too
+src/test/resources/voip/*.json text eol=lf
