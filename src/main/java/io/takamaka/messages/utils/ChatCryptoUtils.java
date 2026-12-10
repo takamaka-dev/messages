@@ -503,6 +503,26 @@ public class ChatCryptoUtils {
     }
 
     /**
+     * The fingerprint of a purged message (operator ruling 2026-12-10, refusal {@code MESSAGE_PURGED}): SHA3-256 of
+     * the {@code message_signature} string (UTF-8; the signature is Base64URL ASCII), lowercase hex, 64 chars. It lets
+     * the server refuse a resubmission of a purged message without keeping the message.
+     *
+     * @param messageSignature the {@code messages.message_signature} of the purged message
+     * @return 64 lowercase hex chars
+     * @throws ChatMessageException on a null signature or a hashing failure
+     */
+    public static final String purgedMessageFingerprint(final String messageSignature) throws ChatMessageException {
+        if (messageSignature == null) {
+            throw new ChatMessageException("null message signature");
+        }
+        try {
+            return TkmSignUtils.Hash256ToHex(messageSignature);
+        } catch (HashEncodeException | HashAlgorithmNotFoundException | HashProviderNotFoundException ex) {
+            throw new ChatMessageException(ex);
+        }
+    }
+
+    /**
      * Build a signed {@code DEREGISTER_USER} (contract §3.1): {@code pl = {nonce, ts, aud?}}.
      *
      * @param nonce the server nonce ({@code nonce} route)
