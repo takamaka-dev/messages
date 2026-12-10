@@ -825,7 +825,7 @@
     "deregistration_hash_3" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876"
   },
   "reactivation_chain" : {
-    "rule" : "a verified DEREGISTER_USER with a later ts than the stored one replaces the stored hash; a deregistration with ts <= the last accepted reactivation's ts (or <= the stored deregistration's ts) is ignored; a verified REACTIVATE_USER is accepted only while DEREGISTERED, when reactivates == the stored hash and its ts > the stored deregistration's ts",
+    "rule" : "contract v1.4.1 §13 M-1: verified envelopes are applied in ts order; a verified DEREGISTER_USER replaces the stored hash unless its ts <= the stored deregistration's ts or <= the last accepted reactivation's ts; a REACTIVATE_USER is accepted only while DEREGISTERED, when reactivates == the stored hash and its ts > the stored deregistration's ts; a reactivation naming a deregistration not seen yet is KEPT (pending) and re-evaluated when a deregistration arrives",
     "address" : "el3xvxJnLv9S9aWD0ei3g96YGOAvdYW_yn5z1eIvCDc.",
     "slots" : "D* via KEY_STATUS_DEREGISTRATION, R* via KEY_STATUS_REACTIVATION, expected_from = address",
     "envelopes" : {
@@ -845,7 +845,8 @@
           "status" : "REGISTERED",
           "stored_hash" : null,
           "deregistration_ts" : null,
-          "reactivation_ts" : null
+          "reactivation_ts" : null,
+          "pending_reactivations" : [ ]
         },
         "sequence" : [
           "D1",
@@ -857,41 +858,54 @@
           {
             "envelope" : "D1",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "DEREGISTERED",
             "stored_hash" : "bbfe28511e769a471abd6faf6b423188c16309cc5ddfadbf31cd5e012f724b84",
             "deregistration_ts" : 1765360000500,
-            "reactivation_ts" : null
+            "reactivation_ts" : null,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "R1",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "REGISTERED",
             "stored_hash" : "bbfe28511e769a471abd6faf6b423188c16309cc5ddfadbf31cd5e012f724b84",
             "deregistration_ts" : 1765360000500,
-            "reactivation_ts" : 1765360100000
+            "reactivation_ts" : 1765360100000,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "D2",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "DEREGISTERED",
             "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
             "deregistration_ts" : 1765360200000,
-            "reactivation_ts" : 1765360100000
+            "reactivation_ts" : 1765360100000,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "R2",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "REGISTERED",
             "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
             "deregistration_ts" : 1765360200000,
-            "reactivation_ts" : 1765360300000
+            "reactivation_ts" : 1765360300000,
+            "pending_reactivations" : [ ]
           }
         ],
         "final" : {
           "status" : "REGISTERED",
           "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
           "deregistration_ts" : 1765360200000,
-          "reactivation_ts" : 1765360300000
+          "reactivation_ts" : 1765360300000,
+          "pending_reactivations" : [ ]
         }
       },
       {
@@ -900,7 +914,8 @@
           "status" : "REGISTERED",
           "stored_hash" : null,
           "deregistration_ts" : null,
-          "reactivation_ts" : null
+          "reactivation_ts" : null,
+          "pending_reactivations" : [ ]
         },
         "sequence" : [
           "D1",
@@ -912,41 +927,58 @@
           {
             "envelope" : "D1",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "DEREGISTERED",
             "stored_hash" : "bbfe28511e769a471abd6faf6b423188c16309cc5ddfadbf31cd5e012f724b84",
             "deregistration_ts" : 1765360000500,
-            "reactivation_ts" : null
+            "reactivation_ts" : null,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "R1",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "REGISTERED",
             "stored_hash" : "bbfe28511e769a471abd6faf6b423188c16309cc5ddfadbf31cd5e012f724b84",
             "deregistration_ts" : 1765360000500,
-            "reactivation_ts" : 1765360100000
+            "reactivation_ts" : 1765360100000,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "R2",
             "accepted" : false,
+            "pending" : true,
+            "applied_pending" : [ ],
             "status" : "REGISTERED",
             "stored_hash" : "bbfe28511e769a471abd6faf6b423188c16309cc5ddfadbf31cd5e012f724b84",
             "deregistration_ts" : 1765360000500,
-            "reactivation_ts" : 1765360100000
+            "reactivation_ts" : 1765360100000,
+            "pending_reactivations" : [
+              "R2"
+            ]
           },
           {
             "envelope" : "D2",
             "accepted" : true,
-            "status" : "DEREGISTERED",
+            "pending" : false,
+            "applied_pending" : [
+              "R2"
+            ],
+            "status" : "REGISTERED",
             "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
             "deregistration_ts" : 1765360200000,
-            "reactivation_ts" : 1765360100000
+            "reactivation_ts" : 1765360300000,
+            "pending_reactivations" : [ ]
           }
         ],
         "final" : {
-          "status" : "DEREGISTERED",
+          "status" : "REGISTERED",
           "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
           "deregistration_ts" : 1765360200000,
-          "reactivation_ts" : 1765360100000
+          "reactivation_ts" : 1765360300000,
+          "pending_reactivations" : [ ]
         }
       },
       {
@@ -955,7 +987,8 @@
           "status" : "REGISTERED",
           "stored_hash" : null,
           "deregistration_ts" : null,
-          "reactivation_ts" : null
+          "reactivation_ts" : null,
+          "pending_reactivations" : [ ]
         },
         "sequence" : [
           "D1",
@@ -968,49 +1001,65 @@
           {
             "envelope" : "D1",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "DEREGISTERED",
             "stored_hash" : "bbfe28511e769a471abd6faf6b423188c16309cc5ddfadbf31cd5e012f724b84",
             "deregistration_ts" : 1765360000500,
-            "reactivation_ts" : null
+            "reactivation_ts" : null,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "R1",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "REGISTERED",
             "stored_hash" : "bbfe28511e769a471abd6faf6b423188c16309cc5ddfadbf31cd5e012f724b84",
             "deregistration_ts" : 1765360000500,
-            "reactivation_ts" : 1765360100000
+            "reactivation_ts" : 1765360100000,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "D2",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "DEREGISTERED",
             "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
             "deregistration_ts" : 1765360200000,
-            "reactivation_ts" : 1765360100000
+            "reactivation_ts" : 1765360100000,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "R2",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "REGISTERED",
             "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
             "deregistration_ts" : 1765360200000,
-            "reactivation_ts" : 1765360300000
+            "reactivation_ts" : 1765360300000,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "D1",
             "accepted" : false,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "REGISTERED",
             "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
             "deregistration_ts" : 1765360200000,
-            "reactivation_ts" : 1765360300000
+            "reactivation_ts" : 1765360300000,
+            "pending_reactivations" : [ ]
           }
         ],
         "final" : {
           "status" : "REGISTERED",
           "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
           "deregistration_ts" : 1765360200000,
-          "reactivation_ts" : 1765360300000
+          "reactivation_ts" : 1765360300000,
+          "pending_reactivations" : [ ]
         }
       },
       {
@@ -1019,7 +1068,8 @@
           "status" : "DEREGISTERED",
           "stored_hash" : "bbfe28511e769a471abd6faf6b423188c16309cc5ddfadbf31cd5e012f724b84",
           "deregistration_ts" : 1765360000500,
-          "reactivation_ts" : null
+          "reactivation_ts" : null,
+          "pending_reactivations" : [ ]
         },
         "sequence" : [
           "D2",
@@ -1029,25 +1079,32 @@
           {
             "envelope" : "D2",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "DEREGISTERED",
             "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
             "deregistration_ts" : 1765360200000,
-            "reactivation_ts" : null
+            "reactivation_ts" : null,
+            "pending_reactivations" : [ ]
           },
           {
             "envelope" : "R2",
             "accepted" : true,
+            "pending" : false,
+            "applied_pending" : [ ],
             "status" : "REGISTERED",
             "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
             "deregistration_ts" : 1765360200000,
-            "reactivation_ts" : 1765360300000
+            "reactivation_ts" : 1765360300000,
+            "pending_reactivations" : [ ]
           }
         ],
         "final" : {
           "status" : "REGISTERED",
           "stored_hash" : "cd143f362d31eeb7721ab6327fde7aed7d0684b8e94f9c78c49a3b6655f2b876",
           "deregistration_ts" : 1765360200000,
-          "reactivation_ts" : 1765360300000
+          "reactivation_ts" : 1765360300000,
+          "pending_reactivations" : [ ]
         }
       }
     ]

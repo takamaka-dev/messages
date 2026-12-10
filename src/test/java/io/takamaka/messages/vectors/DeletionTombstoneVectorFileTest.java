@@ -187,7 +187,7 @@ class DeletionTombstoneVectorFileTest {
     }
 
     /**
-     * v1.4: the reactivation chain D1, R1, D2, R2 served in four orders. The rule is re-implemented here,
+     * v1.4.1 (§13 M-1): the reactivation chain D1, R1, D2, R2 served in four orders. The rule is re-implemented here,
      * independently of the generator, and every step and final state must match the file.
      */
     @Test
@@ -223,17 +223,41 @@ class DeletionTombstoneVectorFileTest {
             String stored = init.get("stored_hash").isNull() ? null : init.get("stored_hash").asText();
             Long deregTs = init.get("deregistration_ts").isNull() ? null : init.get("deregistration_ts").asLong();
             Long reactTs = init.get("reactivation_ts").isNull() ? null : init.get("reactivation_ts").asLong();
+            // contract v1.4.1 §13 M-1, re-implemented: deregistration hashes seen so far, kept reactivations
+            Set<String> seen = new HashSet<>();
+            if (stored != null) {
+                seen.add(stored);
+            }
+            java.util.List<String> kept = new java.util.ArrayList<>();
             int i = 0;
             for (JsonNode id : o.get("sequence")) {
                 String k = id.asText();
                 long t = ts.get(k);
                 boolean accepted;
+                boolean pendingNow = false;
+                java.util.List<String> applied = new java.util.ArrayList<>();
                 if (k.startsWith("D")) {
+                    String h = ChatCryptoUtils.envelopeHash(env.get(k));
+                    seen.add(h);
                     accepted = !(reactTs != null && t <= reactTs) && !(deregTs != null && t <= deregTs);
                     if (accepted) {
-                        stored = ChatCryptoUtils.envelopeHash(env.get(k));
+                        stored = h;
                         deregTs = t;
                         status = "DEREGISTERED";
+                    }
+                    kept.sort(java.util.Comparator.comparing(ts::get));
+                    for (String r : new java.util.ArrayList<>(kept)) {
+                        ReactivateUserRequestBean rb = (ReactivateUserRequestBean) env.get(r);
+                        if (!seen.contains(rb.getPl().getReactivates())) {
+                            continue;
+                        }
+                        kept.remove(r);
+                        if ("DEREGISTERED".equals(status) && rb.getPl().getReactivates().equals(stored)
+                                && ts.get(r) > deregTs) {
+                            status = "REGISTERED";
+                            reactTs = ts.get(r);
+                            applied.add(r);
+                        }
                     }
                 } else {
                     String names = ((ReactivateUserRequestBean) env.get(k)).getPl().getReactivates();
@@ -241,23 +265,36 @@ class DeletionTombstoneVectorFileTest {
                     if (accepted) {
                         status = "REGISTERED";
                         reactTs = t;
+                    } else if (!seen.contains(names)) {
+                        kept.add(k);
+                        pendingNow = true;
                     }
                 }
                 JsonNode step = o.get("steps").get(i++);
+                String at = name + " step " + i;
                 assertEquals(k, step.get("envelope").asText(), name);
-                assertEquals(accepted, step.get("accepted").asBoolean(), name + " step " + i);
-                assertEquals(status, step.get("status").asText(), name + " step " + i);
-                assertEquals(stored, step.get("stored_hash").isNull() ? null : step.get("stored_hash").asText(),
-                        name + " step " + i);
+                assertEquals(accepted, step.get("accepted").asBoolean(), at);
+                assertEquals(pendingNow, step.get("pending").asBoolean(), at);
+                assertEquals(applied, M.convertValue(step.get("applied_pending"), java.util.List.class), at);
+                assertEquals(new java.util.TreeSet<>(kept),
+                        new java.util.TreeSet<>(M.convertValue(step.get("pending_reactivations"), java.util.List.class)), at);
+                assertEquals(status, step.get("status").asText(), at);
+                assertEquals(stored, step.get("stored_hash").isNull() ? null : step.get("stored_hash").asText(), at);
             }
             assertEquals(status, o.get("final").get("status").asText(), name);
+            assertEquals(stored, o.get("final").get("stored_hash").asText(), name);
+            assertEquals(0, o.get("final").get("pending_reactivations").size(), name + ": nothing left pending");
         }
         assertEquals(Set.of("in_order", "r2_before_d2", "d1_replayed_after_r2", "only_d2_r2_to_a_client_that_saw_d1"),
                 orders.keySet());
         assertEquals("REGISTERED", orders.get("in_order").get("final").get("status").asText());
         assertEquals(h2, orders.get("in_order").get("final").get("stored_hash").asText());
-        // R2 arrives while the client still holds R1's state: ignored; D2 then wins until R2 is served again
-        assertEquals("DEREGISTERED", orders.get("r2_before_d2").get("final").get("status").asText());
+        // v1.4.1 M-1: R2 names a deregistration not seen yet: KEPT, then applied when D2 arrives
+        JsonNode early = orders.get("r2_before_d2");
+        assertTrue(early.get("steps").get(2).get("pending").asBoolean(), "R2 kept");
+        assertEquals("R2", early.get("steps").get(3).get("applied_pending").get(0).asText(), "R2 applied with D2");
+        assertEquals("REGISTERED", early.get("final").get("status").asText());
+        assertEquals(h2, early.get("final").get("stored_hash").asText());
         assertFalse(orders.get("d1_replayed_after_r2").get("steps").get(4).get("accepted").asBoolean(),
                 "a replayed old deregistration is ignored");
         assertEquals("REGISTERED", orders.get("d1_replayed_after_r2").get("final").get("status").asText());

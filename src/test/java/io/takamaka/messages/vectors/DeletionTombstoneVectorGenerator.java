@@ -318,13 +318,19 @@ public final class DeletionTombstoneVectorGenerator {
         c.put("expect", verdict);
     }
 
-    /** The client-side state of one contact address in the reactivation chain (the v1.4 rule). */
+    /**
+     * The client-side state of one contact address in the reactivation chain (contract v1.4.1 §13 M-1): verified
+     * envelopes are applied in ts order; a reactivation naming a deregistration not seen yet is KEPT (pending) and
+     * re-evaluated when a deregistration arrives; one naming a seen-but-not-stored deregistration is dropped (stale).
+     */
     static final class ChainState {
 
         String status;
         String storedHash;
         Long deregTs;
         Long reactTs;
+        final java.util.Set<String> seenHashes = new java.util.TreeSet<>();
+        final Map<String, ReactivateUserRequestBean> pending = new java.util.LinkedHashMap<>();
 
         static ChainState registered() {
             ChainState s = new ChainState();
@@ -337,6 +343,7 @@ public final class DeletionTombstoneVectorGenerator {
             s.status = ChatRefusalCodes.KeyStatus.DEREGISTERED;
             s.storedHash = hash;
             s.deregTs = ts;
+            s.seenHashes.add(hash);
             return s;
         }
 
@@ -358,30 +365,65 @@ public final class DeletionTombstoneVectorGenerator {
             } else {
                 n.put("reactivation_ts", reactTs);
             }
+            ArrayNode p = n.putArray("pending_reactivations");
+            pending.keySet().forEach(p::add);
             return n;
         }
 
-        /** Apply one verified envelope; returns whether it was accepted. */
-        boolean apply(SignedMessageBean e) throws Exception {
+        private boolean accepts(ReactivateUserRequestBean r) {
+            return ChatRefusalCodes.KeyStatus.DEREGISTERED.equals(status) && storedHash != null
+                    && storedHash.equals(r.getPl().getReactivates()) && r.getPl().getTs() > deregTs;
+        }
+
+        /**
+         * Apply one verified envelope.
+         *
+         * @return {@code accepted}, {@code pending}, and the ids of pending reactivations applied at this step
+         */
+        ObjectNode apply(String id, SignedMessageBean e) throws Exception {
+            ObjectNode r = M.createObjectNode();
+            ArrayNode applied = M.createArrayNode();
             if (e instanceof DeregisterUserRequestBean d) {
                 long ts = d.getPl().getTs();
-                if ((reactTs != null && ts <= reactTs) || (deregTs != null && ts <= deregTs)) {
-                    return false;
+                String h = ChatCryptoUtils.envelopeHash(d);
+                seenHashes.add(h);
+                boolean accepted = !((reactTs != null && ts <= reactTs) || (deregTs != null && ts <= deregTs));
+                if (accepted) {
+                    storedHash = h;
+                    deregTs = ts;
+                    status = ChatRefusalCodes.KeyStatus.DEREGISTERED;
                 }
-                storedHash = ChatCryptoUtils.envelopeHash(d);
-                deregTs = ts;
-                status = ChatRefusalCodes.KeyStatus.DEREGISTERED;
-                return true;
+                r.put("accepted", accepted);
+                r.put("pending", false);
+                // re-evaluate the kept reactivations, in ts order
+                List<Map.Entry<String, ReactivateUserRequestBean>> kept = new java.util.ArrayList<>(pending.entrySet());
+                kept.sort(java.util.Comparator.comparing(x -> x.getValue().getPl().getTs()));
+                for (Map.Entry<String, ReactivateUserRequestBean> k : kept) {
+                    if (!seenHashes.contains(k.getValue().getPl().getReactivates())) {
+                        continue; // still names a deregistration not seen yet
+                    }
+                    pending.remove(k.getKey());
+                    if (accepts(k.getValue())) {
+                        status = ChatRefusalCodes.KeyStatus.REGISTERED;
+                        reactTs = k.getValue().getPl().getTs();
+                        applied.add(k.getKey());
+                    }
+                }
+            } else {
+                ReactivateUserRequestBean react = (ReactivateUserRequestBean) e;
+                boolean accepted = accepts(react);
+                boolean kept = !accepted && !seenHashes.contains(react.getPl().getReactivates());
+                if (accepted) {
+                    status = ChatRefusalCodes.KeyStatus.REGISTERED;
+                    reactTs = react.getPl().getTs();
+                } else if (kept) {
+                    pending.put(id, react);
+                }
+                r.put("accepted", accepted);
+                r.put("pending", kept);
             }
-            ReactivateUserRequestBean r = (ReactivateUserRequestBean) e;
-            long ts = r.getPl().getTs();
-            if (ChatRefusalCodes.KeyStatus.DEREGISTERED.equals(status) && storedHash != null
-                    && storedHash.equals(r.getPl().getReactivates()) && ts > deregTs) {
-                status = ChatRefusalCodes.KeyStatus.REGISTERED;
-                reactTs = ts;
-                return true;
-            }
-            return false;
+            r.set("applied_pending", applied);
+            return r;
         }
     }
 
@@ -398,10 +440,10 @@ public final class DeletionTombstoneVectorGenerator {
             EnvelopeSlot slot = e instanceof DeregisterUserRequestBean
                     ? EnvelopeSlot.KEY_STATUS_DEREGISTRATION : EnvelopeSlot.KEY_STATUS_REACTIVATION;
             ChatCryptoUtils.verifyForSlot(verbatim(e), slot, signer, null);
-            boolean accepted = state.apply(e);
+            ObjectNode result = state.apply(id, e);
             ObjectNode s = steps.addObject();
             s.put("envelope", id);
-            s.put("accepted", accepted);
+            s.setAll(result);
             s.setAll(state.toNode());
         }
         c.set("final", state.toNode());
@@ -520,10 +562,11 @@ public final class DeletionTombstoneVectorGenerator {
 
         // ---- v1.4: the client-side reactivation chain, served in four orders
         ObjectNode rc = root.putObject("reactivation_chain");
-        rc.put("rule", "a verified DEREGISTER_USER with a later ts than the stored one replaces the stored hash; a "
-                + "deregistration with ts <= the last accepted reactivation's ts (or <= the stored deregistration's ts) "
-                + "is ignored; a verified REACTIVATE_USER is accepted only while DEREGISTERED, when reactivates == the "
-                + "stored hash and its ts > the stored deregistration's ts");
+        rc.put("rule", "contract v1.4.1 §13 M-1: verified envelopes are applied in ts order; a verified "
+                + "DEREGISTER_USER replaces the stored hash unless its ts <= the stored deregistration's ts or <= the "
+                + "last accepted reactivation's ts; a REACTIVATE_USER is accepted only while DEREGISTERED, when "
+                + "reactivates == the stored hash and its ts > the stored deregistration's ts; a reactivation naming a "
+                + "deregistration not seen yet is KEPT (pending) and re-evaluated when a deregistration arrives");
         rc.put("address", signer);
         rc.put("slots", "D* via KEY_STATUS_DEREGISTRATION, R* via KEY_STATUS_REACTIVATION, expected_from = address");
         ObjectNode envs = rc.putObject("envelopes");
