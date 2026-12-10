@@ -85,7 +85,7 @@ import org.erdtman.jcs.JsonCanonicalizer;
  * copies the file byte for byte; no generator writes into another repository.</p>
  *
  * <p>Sections: {@code requests} (§9.1: the six request types, with and without {@code aud}), {@code hash_chain}
- * (§9.2), {@code key_status} / {@code conversation_events} / {@code tombstone_responses} (§9.3), {@code refusals} and
+ * (§9.2), {@code relabelled} (v1.3 §2.2: relabelled envelopes, {@code "expect":"reject"}), {@code key_status} / {@code conversation_events} / {@code tombstone_responses} (§9.3), {@code refusals} and
  * {@code not_refusals} (§9.4), {@code freshness} (§9.5), {@code purged_message_fingerprint}.</p>
  *
  * @author Giovanni Antino giovanni.antino@takamaka.io
@@ -161,37 +161,37 @@ public final class DeletionTombstoneVectorGenerator {
     // ---- builders of the six requests (the same shapes ChatCryptoUtils' builders produce) ----------------------
 
     static DeregisterUserRequestBean deregister(NonceResponseBean n, long ts, String aud) throws Exception {
-        DeregisterUserSignedContentBean pl = new DeregisterUserSignedContentBean(n, ts, aud);
+        DeregisterUserSignedContentBean pl = new DeregisterUserSignedContentBean(CHAT_MESSAGE_TYPES.DEREGISTER_USER.name(), n, ts, aud);
         return new DeregisterUserRequestBean(pl, signer, sign(pl), CHAT_MESSAGE_TYPES.DEREGISTER_USER.name(), ED25519);
     }
 
     static ReactivateUserRequestBean reactivate(NonceResponseBean n, long ts, String aud, String reactivates)
             throws Exception {
-        ReactivateUserSignedContentBean pl = new ReactivateUserSignedContentBean(n, ts, aud, Boolean.TRUE, reactivates);
+        ReactivateUserSignedContentBean pl = new ReactivateUserSignedContentBean(CHAT_MESSAGE_TYPES.REACTIVATE_USER.name(), n, ts, aud, Boolean.TRUE, reactivates);
         return new ReactivateUserRequestBean(pl, signer, sign(pl), CHAT_MESSAGE_TYPES.REACTIVATE_USER.name(), ED25519);
     }
 
     static RequestKeyStatusRequestBean keyStatus(long ts, String aud) throws Exception {
-        RequestKeyStatusSignedContentBean pl = new RequestKeyStatusSignedContentBean(List.of(signer, OTHER_ADDRESS), ts,
+        RequestKeyStatusSignedContentBean pl = new RequestKeyStatusSignedContentBean(CHAT_MESSAGE_TYPES.REQUEST_KEY_STATUS.name(), List.of(signer, OTHER_ADDRESS), ts,
                 aud);
         return new RequestKeyStatusRequestBean(pl, signer, sign(pl), CHAT_MESSAGE_TYPES.REQUEST_KEY_STATUS.name(),
                 ED25519);
     }
 
     static LeaveConversationRequestBean leave(NonceResponseBean n, long ts, String aud) throws Exception {
-        LeaveConversationSignedContentBean pl = new LeaveConversationSignedContentBean(CONV, n, ts, aud);
+        LeaveConversationSignedContentBean pl = new LeaveConversationSignedContentBean(CHAT_MESSAGE_TYPES.LEAVE_CONVERSATION.name(), CONV, n, ts, aud);
         return new LeaveConversationRequestBean(pl, signer, sign(pl), CHAT_MESSAGE_TYPES.LEAVE_CONVERSATION.name(),
                 ED25519);
     }
 
     static DeleteConversationRequestBean delete(NonceResponseBean n, long ts, String aud) throws Exception {
-        DeleteConversationSignedContentBean pl = new DeleteConversationSignedContentBean(CONV, n, ts, aud);
+        DeleteConversationSignedContentBean pl = new DeleteConversationSignedContentBean(CHAT_MESSAGE_TYPES.DELETE_CONVERSATION.name(), CONV, n, ts, aud);
         return new DeleteConversationRequestBean(pl, signer, sign(pl), CHAT_MESSAGE_TYPES.DELETE_CONVERSATION.name(),
                 ED25519);
     }
 
     static RetrieveConversationEventsRequestBean events(long since, long ts, String aud) throws Exception {
-        RetrieveConversationEventsSignedContentBean pl = new RetrieveConversationEventsSignedContentBean(CONV, since,
+        RetrieveConversationEventsSignedContentBean pl = new RetrieveConversationEventsSignedContentBean(CHAT_MESSAGE_TYPES.RETRIEVE_CONVERSATION_EVENTS.name(), CONV, since,
                 ts, aud);
         return new RetrieveConversationEventsRequestBean(pl, signer, sign(pl),
                 CHAT_MESSAGE_TYPES.RETRIEVE_CONVERSATION_EVENTS.name(), ED25519);
@@ -291,6 +291,26 @@ public final class DeletionTombstoneVectorGenerator {
                 CHAT_MESSAGE_TYPES.REGISTER_USER_SIGNED_REQUEST.name(), ED25519);
     }
 
+    /** A genuinely signed envelope whose (unsigned) message_type was changed: every verifier must reject it. */
+    static void relabelledCase(ArrayNode out, String name, SignedMessageBean e, CHAT_MESSAGE_TYPES as)
+            throws Exception {
+        ObjectNode env = M.valueToTree(e);
+        env.put("message_type", as.name());
+        try {
+            ChatCryptoUtils.verifySignedMessage(M.writeValueAsString(env));
+            throw new IllegalStateException(name + ": a relabelled envelope verified");
+        } catch (io.takamaka.messages.exception.InvalidChatMessageSignatureException expected) {
+            // the Java reference verdict
+        }
+        ObjectNode c = out.addObject();
+        c.put("name", name);
+        c.put("signed_as", e.getMessageType());
+        c.put("relabelled_as", as.name());
+        c.set("envelope", env);
+        c.put("expect", "reject");
+        c.put("reason", "pl.op != message_type");
+    }
+
     static ObjectNode beanCase(ArrayNode out, String name, Object bean) throws Exception {
         ObjectNode c = out.addObject();
         c.put("name", name);
@@ -321,7 +341,9 @@ public final class DeletionTombstoneVectorGenerator {
         root.put("source", "Messages (Java reference)");
         root.put("contract", "DELETION_WIRE_CONTRACT v1.1 (DR-078) + operator 2026-12-10: MESSAGE_PURGED, "
                 + "MEMBER_REACTIVATED, purged-message fingerprint");
-        root.put("signature_scope", "Ed25519 over RFC 8785 JCS of pl only; message_type is NOT signed");
+        root.put("contract_version", "v1.3 (5cbb42c6): pl.op = message_type, required, signed (§2.2)");
+        root.put("signature_scope", "Ed25519 over RFC 8785 JCS of pl only; message_type is NOT signed, so every new "
+                + "pl carries op = message_type and a verifier refuses a missing or different op");
         root.put("envelope_hash", "SHA3-256 of the UTF-8 JCS form of the complete envelope, lowercase hex");
         ObjectNode signerNode = root.putObject("signer");
         signerNode.put("derivation", "VoipTokenVectorGenerator.MNEMONIC, index " + KEY_INDEX);
@@ -354,6 +376,11 @@ public final class DeletionTombstoneVectorGenerator {
                 events(0L, T_REQ, null));
         signedCase(requests, "retrieve_conversation_events_aud", ChatServerEndpoints.RETRIEVE_CONVERSATION_EVENTS,
                 events(SERVER_TIME, T_REQ, AUD));
+
+        // ---- v1.3 §2.2: a genuine envelope relabelled as another type must be refused (pl.op != message_type)
+        ArrayNode relabelled = root.putArray("relabelled");
+        relabelledCase(relabelled, "leave_sent_as_delete_conversation", leave, CHAT_MESSAGE_TYPES.DELETE_CONVERSATION);
+        relabelledCase(relabelled, "delete_sent_as_leave_conversation", delete, CHAT_MESSAGE_TYPES.LEAVE_CONVERSATION);
 
         // ---- §9.2 the hash chain: a reactivation names the LATEST deregistration
         ObjectNode chain = root.putObject("hash_chain");

@@ -37,6 +37,13 @@ import lombok.NoArgsConstructor;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class RetrieveConversationEventsSignedContentBean {
 
+    /**
+     * The signed operation = the envelope's {@code message_type} ({@code "RETRIEVE_CONVERSATION_EVENTS"}). Required
+     * (contract v1.3 §2.2); the verifier refuses a missing or different value.
+     */
+    @JsonProperty("op")
+    private String op;
+
     /** The conversation hash (64 hex). */
     @JsonProperty("conversation_hash_name")
     private String conversationHashName;

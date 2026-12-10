@@ -38,6 +38,13 @@ import lombok.NoArgsConstructor;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class RequestKeyStatusSignedContentBean {
 
+    /**
+     * The signed operation = the envelope's {@code message_type} ({@code "REQUEST_KEY_STATUS"}). Required (contract
+     * v1.3 §2.2); the verifier refuses a missing or different value.
+     */
+    @JsonProperty("op")
+    private String op;
+
     /** The identities (public keys, Base64URL with {@code .} padding) whose state is asked. */
     @JsonProperty("addresses")
     private List<String> addresses;

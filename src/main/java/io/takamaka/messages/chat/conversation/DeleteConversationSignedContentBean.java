@@ -39,6 +39,14 @@ import lombok.NoArgsConstructor;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class DeleteConversationSignedContentBean {
 
+    /**
+     * The signed operation = the envelope's {@code message_type} ({@code "DELETE_CONVERSATION"}). Required (contract
+     * v1.3 §2.2): it is what makes an owner's leave envelope impossible to pass off as a delete. The verifier refuses a
+     * missing or different value.
+     */
+    @JsonProperty("op")
+    private String op;
+
     /** The conversation hash (64 hex). */
     @JsonProperty("conversation_hash_name")
     private String conversationHashName;

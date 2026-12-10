@@ -38,6 +38,14 @@ import lombok.NoArgsConstructor;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class LeaveConversationSignedContentBean {
 
+    /**
+     * The signed operation = the envelope's {@code message_type} ({@code "LEAVE_CONVERSATION"}). Required (contract
+     * v1.3 §2.2): without it a leave {@code pl} has the same shape as an owner delete, and since {@code message_type}
+     * is unsigned an owner's leave could be relabelled as a delete. The verifier refuses a missing or different value.
+     */
+    @JsonProperty("op")
+    private String op;
+
     /** The conversation hash (64 hex). Peers check it equals their conversation before applying the event. */
     @JsonProperty("conversation_hash_name")
     private String conversationHashName;

@@ -17,6 +17,7 @@ package io.takamaka.messages.vectors;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.takamaka.messages.chat.conversation.ConversationEventBean;
 import io.takamaka.messages.chat.core.ChatRefusal;
 import io.takamaka.messages.chat.core.ChatRefusalCodes;
@@ -27,6 +28,7 @@ import io.takamaka.messages.chat.message.BasicMessageRequestBean;
 import io.takamaka.messages.chat.user.DeregisterUserRequestBean;
 import io.takamaka.messages.chat.user.KeyStatusBean;
 import io.takamaka.messages.chat.user.ReactivateUserRequestBean;
+import io.takamaka.messages.exception.InvalidChatMessageSignatureException;
 import io.takamaka.messages.utils.ChatCryptoUtils;
 import io.takamaka.messages.utils.SimpleRequestHelper;
 import io.takamaka.wallet.utils.TkmSignUtils;
@@ -52,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -132,6 +135,7 @@ class DeletionTombstoneVectorFileTest {
             assertEquals(type.toLowerCase(Locale.ROOT).replace("_", ""), c.get("route").asText(), name);
             JsonNode pl = c.get("pl");
             assertTrue(pl.has("ts"), name + ": ts is required on the new types");
+            assertEquals(type, pl.get("op").asText(), name + ": v1.3 pl.op = message_type");
             assertEquals(name.endsWith("_aud"), pl.has("aud"), name);
             boolean read = type.equals("REQUEST_KEY_STATUS") || type.equals("RETRIEVE_CONVERSATION_EVENTS");
             assertEquals(!read, pl.has("nonce"), name + ": nonce on writes only");
@@ -139,6 +143,29 @@ class DeletionTombstoneVectorFileTest {
         }
         assertEquals(Set.of("DEREGISTER_USER", "REACTIVATE_USER", "REQUEST_KEY_STATUS", "LEAVE_CONVERSATION",
                 "DELETE_CONVERSATION", "RETRIEVE_CONVERSATION_EVENTS"), types);
+    }
+
+    /** v1.3 §2.2: a genuine envelope relabelled as another type is rejected (a leave sent as a delete included). */
+    @Test
+    void relabelledEnvelopes_areRejected() throws Exception {
+        JsonNode relabelled = root.get("relabelled");
+        assertEquals(2, relabelled.size());
+        Set<String> pairs = new HashSet<>();
+        for (JsonNode c : relabelled) {
+            String name = c.get("name").asText();
+            assertEquals("reject", c.get("expect").asText(), name);
+            JsonNode env = c.get("envelope");
+            assertEquals(c.get("relabelled_as").asText(), env.get("message_type").asText(), name);
+            assertEquals(c.get("signed_as").asText(), env.get("pl").get("op").asText(), name);
+            assertThrows(InvalidChatMessageSignatureException.class, () -> verify(env), name);
+            // the same envelope with its true label verifies: the signature itself is genuine
+            ObjectNode back = env.deepCopy();
+            back.put("message_type", c.get("signed_as").asText());
+            verify(back);
+            pairs.add(c.get("signed_as").asText() + "->" + c.get("relabelled_as").asText());
+        }
+        assertTrue(pairs.contains("LEAVE_CONVERSATION->DELETE_CONVERSATION"), "a leave sent as DELETE_CONVERSATION");
+        assertTrue(pairs.contains("DELETE_CONVERSATION->LEAVE_CONVERSATION"));
     }
 
     @Test

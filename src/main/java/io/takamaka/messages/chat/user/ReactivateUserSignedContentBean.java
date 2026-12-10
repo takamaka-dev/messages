@@ -42,6 +42,13 @@ import lombok.NoArgsConstructor;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class ReactivateUserSignedContentBean {
 
+    /**
+     * The signed operation = the envelope's {@code message_type} ({@code "REACTIVATE_USER"}). Required (contract v1.3
+     * §2.2); the verifier refuses a missing or different value.
+     */
+    @JsonProperty("op")
+    private String op;
+
     /** The server nonce, consumed atomically. Required. */
     @JsonProperty("nonce")
     private NonceResponseBean nonce;

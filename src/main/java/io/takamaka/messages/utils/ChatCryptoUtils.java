@@ -503,6 +503,18 @@ public class ChatCryptoUtils {
     }
 
     /**
+     * Contract v1.3 §2.2: the signed {@code pl.op} of a DR-078 request must equal the envelope's (unsigned)
+     * {@code message_type}. Without it, a {@code pl} signed for one type could be relabelled as another type of the
+     * same shape (an owner's leave shown as an owner delete). Refused as an invalid signature.
+     */
+    private static void requireSignedOp(final String op, final String messageType)
+            throws InvalidChatMessageSignatureException {
+        if (op == null || !op.equals(messageType)) {
+            throw new InvalidChatMessageSignatureException("pl.op does not match message_type");
+        }
+    }
+
+    /**
      * The fingerprint of a purged message (operator ruling 2026-12-10, refusal {@code MESSAGE_PURGED}): SHA3-256 of
      * the {@code message_signature} string (UTF-8; the signature is Base64URL ASCII), lowercase hex, 64 chars. It lets
      * the server refuse a resubmission of a purged message without keeping the message.
@@ -541,7 +553,7 @@ public class ChatCryptoUtils {
             final int signIwkIndex
     ) throws CryptoMessageException {
         try {
-            final DeregisterUserSignedContentBean pl = new DeregisterUserSignedContentBean(nonce, ts, aud);
+            final DeregisterUserSignedContentBean pl = new DeregisterUserSignedContentBean(CHAT_MESSAGE_TYPES.DEREGISTER_USER.name(), nonce, ts, aud);
             final String signature = SimpleRequestHelper.signChatMessage(
                     SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
             return new DeregisterUserRequestBean(
@@ -577,7 +589,7 @@ public class ChatCryptoUtils {
             final int signIwkIndex
     ) throws CryptoMessageException {
         try {
-            final ReactivateUserSignedContentBean pl = new ReactivateUserSignedContentBean(
+            final ReactivateUserSignedContentBean pl = new ReactivateUserSignedContentBean(CHAT_MESSAGE_TYPES.REACTIVATE_USER.name(),
                     nonce, ts, aud, Boolean.TRUE, reactivates);
             final String signature = SimpleRequestHelper.signChatMessage(
                     SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
@@ -611,7 +623,7 @@ public class ChatCryptoUtils {
             final int signIwkIndex
     ) throws CryptoMessageException {
         try {
-            final RequestKeyStatusSignedContentBean pl = new RequestKeyStatusSignedContentBean(addresses, ts, aud);
+            final RequestKeyStatusSignedContentBean pl = new RequestKeyStatusSignedContentBean(CHAT_MESSAGE_TYPES.REQUEST_KEY_STATUS.name(), addresses, ts, aud);
             final String signature = SimpleRequestHelper.signChatMessage(
                     SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
             return new RequestKeyStatusRequestBean(
@@ -647,7 +659,7 @@ public class ChatCryptoUtils {
             final int signIwkIndex
     ) throws CryptoMessageException {
         try {
-            final LeaveConversationSignedContentBean pl = new LeaveConversationSignedContentBean(
+            final LeaveConversationSignedContentBean pl = new LeaveConversationSignedContentBean(CHAT_MESSAGE_TYPES.LEAVE_CONVERSATION.name(),
                     conversationHashName, nonce, ts, aud);
             final String signature = SimpleRequestHelper.signChatMessage(
                     SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
@@ -684,7 +696,7 @@ public class ChatCryptoUtils {
             final int signIwkIndex
     ) throws CryptoMessageException {
         try {
-            final DeleteConversationSignedContentBean pl = new DeleteConversationSignedContentBean(
+            final DeleteConversationSignedContentBean pl = new DeleteConversationSignedContentBean(CHAT_MESSAGE_TYPES.DELETE_CONVERSATION.name(),
                     conversationHashName, nonce, ts, aud);
             final String signature = SimpleRequestHelper.signChatMessage(
                     SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
@@ -721,7 +733,7 @@ public class ChatCryptoUtils {
             final int signIwkIndex
     ) throws CryptoMessageException {
         try {
-            final RetrieveConversationEventsSignedContentBean pl = new RetrieveConversationEventsSignedContentBean(
+            final RetrieveConversationEventsSignedContentBean pl = new RetrieveConversationEventsSignedContentBean(CHAT_MESSAGE_TYPES.RETRIEVE_CONVERSATION_EVENTS.name(),
                     conversationHashName, since, ts, aud);
             final String signature = SimpleRequestHelper.signChatMessage(
                     SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
@@ -1925,6 +1937,7 @@ public class ChatCryptoUtils {
                     if (deregisterUserRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
+                    requireSignedOp(deregisterUserRequestBean.getPl().getOp(), deregisterUserRequestBean.getMessageType());
                     jsonCanonical = SimpleRequestHelper.getCanonicalJson(deregisterUserRequestBean.getPl());
                     returnObj = deregisterUserRequestBean;
                 }
@@ -1934,6 +1947,7 @@ public class ChatCryptoUtils {
                     if (reactivateUserRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
+                    requireSignedOp(reactivateUserRequestBean.getPl().getOp(), reactivateUserRequestBean.getMessageType());
                     jsonCanonical = SimpleRequestHelper.getCanonicalJson(reactivateUserRequestBean.getPl());
                     returnObj = reactivateUserRequestBean;
                 }
@@ -1943,6 +1957,7 @@ public class ChatCryptoUtils {
                     if (requestKeyStatusRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
+                    requireSignedOp(requestKeyStatusRequestBean.getPl().getOp(), requestKeyStatusRequestBean.getMessageType());
                     jsonCanonical = SimpleRequestHelper.getCanonicalJson(requestKeyStatusRequestBean.getPl());
                     returnObj = requestKeyStatusRequestBean;
                 }
@@ -1952,6 +1967,7 @@ public class ChatCryptoUtils {
                     if (leaveConversationRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
+                    requireSignedOp(leaveConversationRequestBean.getPl().getOp(), leaveConversationRequestBean.getMessageType());
                     jsonCanonical = SimpleRequestHelper.getCanonicalJson(leaveConversationRequestBean.getPl());
                     returnObj = leaveConversationRequestBean;
                 }
@@ -1961,6 +1977,7 @@ public class ChatCryptoUtils {
                     if (deleteConversationRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
+                    requireSignedOp(deleteConversationRequestBean.getPl().getOp(), deleteConversationRequestBean.getMessageType());
                     jsonCanonical = SimpleRequestHelper.getCanonicalJson(deleteConversationRequestBean.getPl());
                     returnObj = deleteConversationRequestBean;
                 }
@@ -1970,6 +1987,7 @@ public class ChatCryptoUtils {
                     if (retrieveConversationEventsRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
+                    requireSignedOp(retrieveConversationEventsRequestBean.getPl().getOp(), retrieveConversationEventsRequestBean.getMessageType());
                     jsonCanonical = SimpleRequestHelper.getCanonicalJson(retrieveConversationEventsRequestBean.getPl());
                     returnObj = retrieveConversationEventsRequestBean;
                 }

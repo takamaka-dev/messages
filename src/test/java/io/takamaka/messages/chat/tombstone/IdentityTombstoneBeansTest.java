@@ -70,7 +70,7 @@ class IdentityTombstoneBeansTest {
         assertEquals(CHAT_MESSAGE_TYPES.DEREGISTER_USER.name(), req.getMessageType());
         String canonical = SimpleRequestHelper.getCanonicalJson(req.getPl());
         assertEquals("{\"nonce\":{\"liveness\":60000,\"nonce\":\"11111111-2222-3333-4444-555555555555\","
-                + "\"timestamp\":1765360000000},\"ts\":1765360000500}", canonical, "aud null => absent");
+                + "\"timestamp\":1765360000000},\"op\":\"DEREGISTER_USER\",\"ts\":1765360000500}", canonical, "aud null => absent");
         SignedMessageBean back = ChatCryptoUtils.verifySignedMessage(wire(req));
         assertInstanceOf(DeregisterUserRequestBean.class, back);
         assertEquals(req, back);
@@ -112,7 +112,7 @@ class IdentityTombstoneBeansTest {
     void requestKeyStatus_hasNoNonce_andVerifies() throws Exception {
         RequestKeyStatusRequestBean req = ChatCryptoUtils.getSignedRequestKeyStatusRequest(
                 List.of("a.", "b."), TS, null, iwk, 0);
-        assertEquals("{\"addresses\":[\"a.\",\"b.\"],\"ts\":1765360000500}",
+        assertEquals("{\"addresses\":[\"a.\",\"b.\"],\"op\":\"REQUEST_KEY_STATUS\",\"ts\":1765360000500}",
                 SimpleRequestHelper.getCanonicalJson(req.getPl()));
         assertInstanceOf(RequestKeyStatusRequestBean.class, ChatCryptoUtils.verifySignedMessage(wire(req)));
     }

@@ -41,6 +41,14 @@ import lombok.NoArgsConstructor;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class DeregisterUserSignedContentBean {
 
+    /**
+     * The signed operation = the envelope's {@code message_type} ({@code "DEREGISTER_USER"}). Required (contract v1.3
+     * §2.2): {@code message_type} itself is outside the signature, so without this a signed {@code pl} could be
+     * relabelled as another type of the same shape. The verifier refuses a missing or different value.
+     */
+    @JsonProperty("op")
+    private String op;
+
     /** The server nonce ({@code nonce} route), consumed atomically. Required ({@code NONCE_INVALID}). */
     @JsonProperty("nonce")
     private NonceResponseBean nonce;
