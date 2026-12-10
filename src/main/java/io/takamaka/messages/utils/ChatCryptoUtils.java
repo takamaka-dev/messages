@@ -28,6 +28,12 @@ import io.takamaka.messages.chat.user.RegisterUserRequestBean;
 import io.takamaka.messages.chat.user.RegisterUserRequestSignedContentBean;
 import io.takamaka.messages.chat.user.RequestUserKeyRequestBean;
 import io.takamaka.messages.chat.user.RequestUserKeyRequestSignedContentBean;
+import io.takamaka.messages.chat.conversation.DeleteConversationRequestBean;
+import io.takamaka.messages.chat.conversation.DeleteConversationSignedContentBean;
+import io.takamaka.messages.chat.conversation.LeaveConversationRequestBean;
+import io.takamaka.messages.chat.conversation.LeaveConversationSignedContentBean;
+import io.takamaka.messages.chat.conversation.RetrieveConversationEventsRequestBean;
+import io.takamaka.messages.chat.conversation.RetrieveConversationEventsSignedContentBean;
 import io.takamaka.messages.chat.user.DeregisterUserRequestBean;
 import io.takamaka.messages.chat.user.DeregisterUserSignedContentBean;
 import io.takamaka.messages.chat.user.ReactivateUserRequestBean;
@@ -593,6 +599,117 @@ public class ChatCryptoUtils {
                     signIwk.getPublicKeyAtIndexURL64(signIwkIndex),
                     signature,
                     CHAT_MESSAGE_TYPES.REQUEST_KEY_STATUS.name(),
+                    signIwk.getWalletCypher().name());
+        } catch (MessageException | WalletException | JsonProcessingException ex) {
+            throw new CryptoMessageException(ex);
+        }
+    }
+
+    /**
+     * Build a signed {@code LEAVE_CONVERSATION} (contract §4.1, R-B): {@code pl = {conversation_hash_name, nonce, ts,
+     * aud?}}.
+     *
+     * @param conversationHashName the conversation to leave
+     * @param nonce the server nonce
+     * @param ts the signing moment, ms since the epoch (required)
+     * @param aud {@code serverinfo.audience}, or {@code null}
+     * @param signIwk the leaver's wallet
+     * @param signIwkIndex the leaver's key index
+     * @return the signed envelope
+     * @throws CryptoMessageException on a signing failure
+     */
+    public static final LeaveConversationRequestBean getSignedLeaveConversationRequest(
+            final String conversationHashName,
+            final NonceResponseBean nonce,
+            final Long ts,
+            final String aud,
+            final InstanceWalletKeystoreInterface signIwk,
+            final int signIwkIndex
+    ) throws CryptoMessageException {
+        try {
+            final LeaveConversationSignedContentBean pl = new LeaveConversationSignedContentBean(
+                    conversationHashName, nonce, ts, aud);
+            final String signature = SimpleRequestHelper.signChatMessage(
+                    SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
+            return new LeaveConversationRequestBean(
+                    pl,
+                    signIwk.getPublicKeyAtIndexURL64(signIwkIndex),
+                    signature,
+                    CHAT_MESSAGE_TYPES.LEAVE_CONVERSATION.name(),
+                    signIwk.getWalletCypher().name());
+        } catch (MessageException | WalletException | JsonProcessingException ex) {
+            throw new CryptoMessageException(ex);
+        }
+    }
+
+    /**
+     * Build a signed {@code DELETE_CONVERSATION} (contract §4.3, R-C): {@code pl = {conversation_hash_name, nonce, ts,
+     * aud?}}. Only the conversation owner (creator) is accepted by the server.
+     *
+     * @param conversationHashName the conversation to delete
+     * @param nonce the server nonce
+     * @param ts the signing moment, ms since the epoch (required)
+     * @param aud {@code serverinfo.audience}, or {@code null}
+     * @param signIwk the owner's wallet
+     * @param signIwkIndex the owner's key index
+     * @return the signed envelope
+     * @throws CryptoMessageException on a signing failure
+     */
+    public static final DeleteConversationRequestBean getSignedDeleteConversationRequest(
+            final String conversationHashName,
+            final NonceResponseBean nonce,
+            final Long ts,
+            final String aud,
+            final InstanceWalletKeystoreInterface signIwk,
+            final int signIwkIndex
+    ) throws CryptoMessageException {
+        try {
+            final DeleteConversationSignedContentBean pl = new DeleteConversationSignedContentBean(
+                    conversationHashName, nonce, ts, aud);
+            final String signature = SimpleRequestHelper.signChatMessage(
+                    SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
+            return new DeleteConversationRequestBean(
+                    pl,
+                    signIwk.getPublicKeyAtIndexURL64(signIwkIndex),
+                    signature,
+                    CHAT_MESSAGE_TYPES.DELETE_CONVERSATION.name(),
+                    signIwk.getWalletCypher().name());
+        } catch (MessageException | WalletException | JsonProcessingException ex) {
+            throw new CryptoMessageException(ex);
+        }
+    }
+
+    /**
+     * Build a signed {@code RETRIEVE_CONVERSATION_EVENTS} (contract §4.4): {@code pl = {conversation_hash_name, since,
+     * ts, aud?}} (no nonce).
+     *
+     * @param conversationHashName the conversation
+     * @param since the server-time cursor, exclusive; {@code 0} = all
+     * @param ts the signing moment, ms since the epoch (required)
+     * @param aud {@code serverinfo.audience}, or {@code null}
+     * @param signIwk the reader's wallet
+     * @param signIwkIndex the reader's key index
+     * @return the signed envelope
+     * @throws CryptoMessageException on a signing failure
+     */
+    public static final RetrieveConversationEventsRequestBean getSignedRetrieveConversationEventsRequest(
+            final String conversationHashName,
+            final Long since,
+            final Long ts,
+            final String aud,
+            final InstanceWalletKeystoreInterface signIwk,
+            final int signIwkIndex
+    ) throws CryptoMessageException {
+        try {
+            final RetrieveConversationEventsSignedContentBean pl = new RetrieveConversationEventsSignedContentBean(
+                    conversationHashName, since, ts, aud);
+            final String signature = SimpleRequestHelper.signChatMessage(
+                    SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
+            return new RetrieveConversationEventsRequestBean(
+                    pl,
+                    signIwk.getPublicKeyAtIndexURL64(signIwkIndex),
+                    signature,
+                    CHAT_MESSAGE_TYPES.RETRIEVE_CONVERSATION_EVENTS.name(),
                     signIwk.getWalletCypher().name());
         } catch (MessageException | WalletException | JsonProcessingException ex) {
             throw new CryptoMessageException(ex);
@@ -1808,6 +1925,33 @@ public class ChatCryptoUtils {
                     }
                     jsonCanonical = SimpleRequestHelper.getCanonicalJson(requestKeyStatusRequestBean.getPl());
                     returnObj = requestKeyStatusRequestBean;
+                }
+                case "LEAVE_CONVERSATION" -> {
+                    final LeaveConversationRequestBean leaveConversationRequestBean = TkmTextUtils.getJacksonMapper()
+                            .readValue(messageJson, LeaveConversationRequestBean.class);
+                    if (leaveConversationRequestBean.getPl() == null) {
+                        throw new InvalidChatMessageSignatureException("missing pl");
+                    }
+                    jsonCanonical = SimpleRequestHelper.getCanonicalJson(leaveConversationRequestBean.getPl());
+                    returnObj = leaveConversationRequestBean;
+                }
+                case "DELETE_CONVERSATION" -> {
+                    final DeleteConversationRequestBean deleteConversationRequestBean = TkmTextUtils.getJacksonMapper()
+                            .readValue(messageJson, DeleteConversationRequestBean.class);
+                    if (deleteConversationRequestBean.getPl() == null) {
+                        throw new InvalidChatMessageSignatureException("missing pl");
+                    }
+                    jsonCanonical = SimpleRequestHelper.getCanonicalJson(deleteConversationRequestBean.getPl());
+                    returnObj = deleteConversationRequestBean;
+                }
+                case "RETRIEVE_CONVERSATION_EVENTS" -> {
+                    final RetrieveConversationEventsRequestBean retrieveConversationEventsRequestBean = TkmTextUtils
+                            .getJacksonMapper().readValue(messageJson, RetrieveConversationEventsRequestBean.class);
+                    if (retrieveConversationEventsRequestBean.getPl() == null) {
+                        throw new InvalidChatMessageSignatureException("missing pl");
+                    }
+                    jsonCanonical = SimpleRequestHelper.getCanonicalJson(retrieveConversationEventsRequestBean.getPl());
+                    returnObj = retrieveConversationEventsRequestBean;
                 }
 
                 default ->
