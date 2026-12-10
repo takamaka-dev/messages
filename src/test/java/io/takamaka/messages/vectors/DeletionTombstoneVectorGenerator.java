@@ -54,6 +54,7 @@ import io.takamaka.messages.chat.user.RequestKeyStatusRequestBean;
 import io.takamaka.messages.chat.user.RequestKeyStatusSignedContentBean;
 import io.takamaka.messages.utils.CHAT_MESSAGE_TYPES;
 import io.takamaka.messages.utils.ChatCryptoUtils;
+import io.takamaka.messages.utils.ChatCryptoUtils.EnvelopeSlot;
 import io.takamaka.messages.utils.SimpleRequestHelper;
 import io.takamaka.wallet.TkmCypherProviderBCED25519;
 import io.takamaka.wallet.beans.TkmCypherBean;
@@ -85,7 +86,8 @@ import org.erdtman.jcs.JsonCanonicalizer;
  * copies the file byte for byte; no generator writes into another repository.</p>
  *
  * <p>Sections: {@code requests} (§9.1: the six request types, with and without {@code aud}), {@code hash_chain}
- * (§9.2), {@code relabelled} (v1.3 §2.2: relabelled envelopes, {@code "expect":"reject"}), {@code key_status} / {@code conversation_events} / {@code tombstone_responses} (§9.3), {@code refusals} and
+ * (§9.2), {@code reactivation_chain} (v1.4: four delivery orders), {@code relabelled} (v1.3 §2.2: relabelled
+ * envelopes, {@code "expect":"reject"}), {@code cross_slot} (v1.4 H-1, {@code verifyForSlot}), {@code key_status} / {@code conversation_events} / {@code tombstone_responses} (§9.3), {@code refusals} and
  * {@code not_refusals} (§9.4), {@code freshness} (§9.5), {@code purged_message_fingerprint}.</p>
  *
  * @author Giovanni Antino giovanni.antino@takamaka.io
@@ -104,6 +106,7 @@ public final class DeletionTombstoneVectorGenerator {
     static final String ED25519 = KeyContexts.WalletCypher.Ed25519BC.name();
     static final String AUD = "rschat:test";
     static final String CONV = "a1b2c3d4e5f6789012345678901234567890123456789012345678901234abcd";
+    static final String OTHER_CONV = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
     static final String OTHER_ADDRESS = "9xIsD_XELYretqJPxcXdDD1qIFGe5v-2mOktmIjRaTo.";
 
     static final long NONCE_TIME = 1_765_360_000_000L;
@@ -293,6 +296,117 @@ public final class DeletionTombstoneVectorGenerator {
                 CHAT_MESSAGE_TYPES.REGISTER_USER_SIGNED_REQUEST.name(), ED25519);
     }
 
+    /** One served envelope checked for a slot; the Java reference verdict of verifyForSlot is recorded. */
+    static void slotCase(ArrayNode out, String name, EnvelopeSlot slot, String envelope, String conversationHash)
+            throws Exception {
+        String verdict;
+        try {
+            ChatCryptoUtils.verifyForSlot(envelope, slot, signer, conversationHash);
+            verdict = "accept";
+        } catch (io.takamaka.messages.exception.ChatMessageException ex) {
+            verdict = "reject";
+        }
+        ObjectNode c = out.addObject();
+        c.put("name", name);
+        c.put("slot", slot.name());
+        c.put("expected_message_type", slot.messageType());
+        c.put("expected_from", signer);
+        if (conversationHash != null) {
+            c.put("expected_conversation_hash", conversationHash);
+        }
+        c.put("envelope", envelope);
+        c.put("expect", verdict);
+    }
+
+    /** The client-side state of one contact address in the reactivation chain (the v1.4 rule). */
+    static final class ChainState {
+
+        String status;
+        String storedHash;
+        Long deregTs;
+        Long reactTs;
+
+        static ChainState registered() {
+            ChainState s = new ChainState();
+            s.status = ChatRefusalCodes.KeyStatus.REGISTERED;
+            return s;
+        }
+
+        static ChainState sawDeregistration(String hash, long ts) {
+            ChainState s = new ChainState();
+            s.status = ChatRefusalCodes.KeyStatus.DEREGISTERED;
+            s.storedHash = hash;
+            s.deregTs = ts;
+            return s;
+        }
+
+        ObjectNode toNode() {
+            ObjectNode n = M.createObjectNode();
+            n.put("status", status);
+            if (storedHash == null) {
+                n.putNull("stored_hash");
+            } else {
+                n.put("stored_hash", storedHash);
+            }
+            if (deregTs == null) {
+                n.putNull("deregistration_ts");
+            } else {
+                n.put("deregistration_ts", deregTs);
+            }
+            if (reactTs == null) {
+                n.putNull("reactivation_ts");
+            } else {
+                n.put("reactivation_ts", reactTs);
+            }
+            return n;
+        }
+
+        /** Apply one verified envelope; returns whether it was accepted. */
+        boolean apply(SignedMessageBean e) throws Exception {
+            if (e instanceof DeregisterUserRequestBean d) {
+                long ts = d.getPl().getTs();
+                if ((reactTs != null && ts <= reactTs) || (deregTs != null && ts <= deregTs)) {
+                    return false;
+                }
+                storedHash = ChatCryptoUtils.envelopeHash(d);
+                deregTs = ts;
+                status = ChatRefusalCodes.KeyStatus.DEREGISTERED;
+                return true;
+            }
+            ReactivateUserRequestBean r = (ReactivateUserRequestBean) e;
+            long ts = r.getPl().getTs();
+            if (ChatRefusalCodes.KeyStatus.DEREGISTERED.equals(status) && storedHash != null
+                    && storedHash.equals(r.getPl().getReactivates()) && ts > deregTs) {
+                status = ChatRefusalCodes.KeyStatus.REGISTERED;
+                reactTs = ts;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    static void chainOrder(ArrayNode out, String name, ChainState state, Map<String, SignedMessageBean> env,
+            String... sequence) throws Exception {
+        ObjectNode c = out.addObject();
+        c.put("name", name);
+        c.set("initial", state.toNode());
+        ArrayNode seq = c.putArray("sequence");
+        ArrayNode steps = c.putArray("steps");
+        for (String id : sequence) {
+            seq.add(id);
+            SignedMessageBean e = env.get(id);
+            EnvelopeSlot slot = e instanceof DeregisterUserRequestBean
+                    ? EnvelopeSlot.KEY_STATUS_DEREGISTRATION : EnvelopeSlot.KEY_STATUS_REACTIVATION;
+            ChatCryptoUtils.verifyForSlot(verbatim(e), slot, signer, null);
+            boolean accepted = state.apply(e);
+            ObjectNode s = steps.addObject();
+            s.put("envelope", id);
+            s.put("accepted", accepted);
+            s.setAll(state.toNode());
+        }
+        c.set("final", state.toNode());
+    }
+
     /** A genuinely signed envelope whose (unsigned) message_type was changed: every verifier must reject it. */
     static void relabelledCase(ArrayNode out, String name, SignedMessageBean e, CHAT_MESSAGE_TYPES as)
             throws Exception {
@@ -343,7 +457,8 @@ public final class DeletionTombstoneVectorGenerator {
         root.put("source", "Messages (Java reference)");
         root.put("contract", "DELETION_WIRE_CONTRACT v1.1 (DR-078) + operator 2026-12-10: MESSAGE_PURGED, "
                 + "MEMBER_REACTIVATED, purged-message fingerprint");
-        root.put("contract_version", "v1.3 (5cbb42c6): pl.op = message_type, required, signed (§2.2)");
+        root.put("contract_version", "v1.4: pl.op = message_type (§2.2, v1.3); one-call reactivation with registration "
+                + "inside pl (Q-5); slot binding with verifyForSlot (H-1)");
         root.put("signature_scope", "Ed25519 over RFC 8785 JCS of pl only; message_type is NOT signed, so every new "
                 + "pl carries op = message_type and a verifier refuses a missing or different op");
         root.put("envelope_hash", "SHA3-256 of the UTF-8 JCS form of the complete envelope, lowercase hex");
@@ -403,8 +518,59 @@ public final class DeletionTombstoneVectorGenerator {
         chain.put("deregistration_hash_1", h1);
         chain.put("deregistration_hash_3", h2);
 
-        // ---- §9.3 KeyStatusBean (each state), ConversationEventBean (each type), TombstoneResponseBean
+        // ---- v1.4: the client-side reactivation chain, served in four orders
+        ObjectNode rc = root.putObject("reactivation_chain");
+        rc.put("rule", "a verified DEREGISTER_USER with a later ts than the stored one replaces the stored hash; a "
+                + "deregistration with ts <= the last accepted reactivation's ts (or <= the stored deregistration's ts) "
+                + "is ignored; a verified REACTIVATE_USER is accepted only while DEREGISTERED, when reactivates == the "
+                + "stored hash and its ts > the stored deregistration's ts");
+        rc.put("address", signer);
+        rc.put("slots", "D* via KEY_STATUS_DEREGISTRATION, R* via KEY_STATUS_REACTIVATION, expected_from = address");
+        ObjectNode envs = rc.putObject("envelopes");
+        Map<String, SignedMessageBean> chainEnv = new java.util.LinkedHashMap<>();
+        chainEnv.put("D1", dereg);
+        chainEnv.put("R1", react);
+        chainEnv.put("D2", dereg2);
+        chainEnv.put("R2", react2);
+        for (Map.Entry<String, SignedMessageBean> e : chainEnv.entrySet()) {
+            envs.put(e.getKey(), verbatim(e.getValue()));
+        }
+        ObjectNode hashes = rc.putObject("hashes");
+        hashes.put("D1", h1);
+        hashes.put("D2", h2);
+        ArrayNode orders = rc.putArray("orders");
+        chainOrder(orders, "in_order", ChainState.registered(), chainEnv, "D1", "R1", "D2", "R2");
+        chainOrder(orders, "r2_before_d2", ChainState.registered(), chainEnv, "D1", "R1", "R2", "D2");
+        chainOrder(orders, "d1_replayed_after_r2", ChainState.registered(), chainEnv, "D1", "R1", "D2", "R2", "D1");
+        chainOrder(orders, "only_d2_r2_to_a_client_that_saw_d1", ChainState.sawDeregistration(h1, T_DEREG), chainEnv,
+                "D2", "R2");
+
+        // ---- v1.4 (H-1): each served envelope is checked for its slot (type, signer, conversation)
+        ArrayNode crossSlot = root.putArray("cross_slot");
         String regJson = verbatim(registration(nonce(8)));
+        slotCase(crossSlot, "member_left_accepts_leave", EnvelopeSlot.EVENT_MEMBER_LEFT, verbatim(leave), CONV);
+        slotCase(crossSlot, "member_deregistered_accepts_deregistration", EnvelopeSlot.EVENT_MEMBER_DEREGISTERED,
+                verbatim(dereg), null);
+        slotCase(crossSlot, "member_reactivated_accepts_reactivation", EnvelopeSlot.EVENT_MEMBER_REACTIVATED,
+                verbatim(react), null);
+        slotCase(crossSlot, "conversation_deleted_accepts_owner_delete", EnvelopeSlot.REFUSAL_CONVERSATION_DELETED,
+                verbatim(delete), CONV);
+        slotCase(crossSlot, "key_status_deregistration_accepts_deregistration",
+                EnvelopeSlot.KEY_STATUS_DEREGISTRATION, verbatim(dereg), null);
+        slotCase(crossSlot, "key_status_reactivation_accepts_reactivation", EnvelopeSlot.KEY_STATUS_REACTIVATION,
+                verbatim(react), null);
+        slotCase(crossSlot, "key_status_registration_accepts_registration", EnvelopeSlot.KEY_STATUS_REGISTRATION,
+                regJson, null);
+        slotCase(crossSlot, "retrieve_events_served_as_member_left", EnvelopeSlot.EVENT_MEMBER_LEFT,
+                verbatim(events(0L, T_REQ, null)), CONV);
+        slotCase(crossSlot, "request_key_status_served_as_member_deregistered",
+                EnvelopeSlot.EVENT_MEMBER_DEREGISTERED, verbatim(keyStatus(T_REQ, null)), null);
+        slotCase(crossSlot, "leave_served_as_conversation_deleted", EnvelopeSlot.REFUSAL_CONVERSATION_DELETED,
+                verbatim(leave), CONV);
+        slotCase(crossSlot, "delete_with_the_wrong_conversation_hash", EnvelopeSlot.REFUSAL_CONVERSATION_DELETED,
+                verbatim(delete), OTHER_CONV);
+
+        // ---- §9.3 KeyStatusBean (each state), ConversationEventBean (each type), TombstoneResponseBean
         ArrayNode keyStatus = root.putArray("key_status");
         beanCase(keyStatus, "registered", new KeyStatusBean(signer, ChatRefusalCodes.KeyStatus.REGISTERED, T_DEREG - 1,
                 regJson, null, null, null));

@@ -145,6 +145,146 @@ class DeletionTombstoneVectorFileTest {
                 "DELETE_CONVERSATION", "RETRIEVE_CONVERSATION_EVENTS"), types);
     }
 
+    /** v1.4 (H-1): every cross_slot case gets its recorded verdict from verifyForSlot; the four contract rejects. */
+    @Test
+    void crossSlot_verdictsOfVerifyForSlot() throws Exception {
+        Map<String, String> verdicts = new HashMap<>();
+        Set<String> acceptedSlots = new HashSet<>();
+        for (JsonNode c : root.get("cross_slot")) {
+            String name = c.get("name").asText();
+            ChatCryptoUtils.EnvelopeSlot slot = ChatCryptoUtils.EnvelopeSlot.valueOf(c.get("slot").asText());
+            assertEquals(slot.messageType(), c.get("expected_message_type").asText(), name);
+            String hash = c.has("expected_conversation_hash") ? c.get("expected_conversation_hash").asText() : null;
+            String verdict;
+            try {
+                ChatCryptoUtils.verifyForSlot(c.get("envelope").asText(), slot, c.get("expected_from").asText(), hash);
+                verdict = "accept";
+            } catch (io.takamaka.messages.exception.ChatMessageException ex) {
+                verdict = "reject";
+            }
+            // the string form agrees with the named-slot form
+            String verdict2;
+            try {
+                ChatCryptoUtils.verifyForSlot(c.get("envelope").asText(), c.get("expected_message_type").asText(),
+                        c.get("expected_from").asText(), hash);
+                verdict2 = "accept";
+            } catch (io.takamaka.messages.exception.ChatMessageException ex) {
+                verdict2 = "reject";
+            }
+            assertEquals(c.get("expect").asText(), verdict, name);
+            assertEquals(verdict, verdict2, name);
+            verdicts.put(name, verdict);
+            if ("accept".equals(verdict)) {
+                acceptedSlots.add(slot.name());
+            }
+        }
+        assertEquals(ChatCryptoUtils.EnvelopeSlot.values().length, acceptedSlots.size(), "an accept case per slot");
+        for (String reject : new String[]{"retrieve_events_served_as_member_left",
+            "request_key_status_served_as_member_deregistered", "leave_served_as_conversation_deleted",
+            "delete_with_the_wrong_conversation_hash"}) {
+            assertEquals("reject", verdicts.get(reject), reject);
+        }
+    }
+
+    /**
+     * v1.4: the reactivation chain D1, R1, D2, R2 served in four orders. The rule is re-implemented here,
+     * independently of the generator, and every step and final state must match the file.
+     */
+    @Test
+    void reactivationChain_fourOrders_matchTheClientRule() throws Exception {
+        JsonNode rc = root.get("reactivation_chain");
+        String address = rc.get("address").asText();
+        Map<String, SignedMessageBean> env = new HashMap<>();
+        Map<String, Long> ts = new HashMap<>();
+        for (String id : new String[]{"D1", "R1", "D2", "R2"}) {
+            String json = rc.get("envelopes").get(id).asText();
+            ChatCryptoUtils.EnvelopeSlot slot = id.startsWith("D")
+                    ? ChatCryptoUtils.EnvelopeSlot.KEY_STATUS_DEREGISTRATION
+                    : ChatCryptoUtils.EnvelopeSlot.KEY_STATUS_REACTIVATION;
+            SignedMessageBean b = ChatCryptoUtils.verifyForSlot(json, slot, address, null);
+            env.put(id, b);
+            ts.put(id, M.readTree(json).get("pl").get("ts").asLong());
+        }
+        assertTrue(ts.get("D1") < ts.get("R1") && ts.get("R1") < ts.get("D2") && ts.get("D2") < ts.get("R2"),
+                "strictly increasing ts");
+        String h1 = ChatCryptoUtils.envelopeHash(env.get("D1"));
+        String h2 = ChatCryptoUtils.envelopeHash(env.get("D2"));
+        assertEquals(h1, rc.get("hashes").get("D1").asText());
+        assertEquals(h2, rc.get("hashes").get("D2").asText());
+        assertEquals(h1, ((ReactivateUserRequestBean) env.get("R1")).getPl().getReactivates());
+        assertEquals(h2, ((ReactivateUserRequestBean) env.get("R2")).getPl().getReactivates());
+
+        Map<String, JsonNode> orders = new HashMap<>();
+        for (JsonNode o : rc.get("orders")) {
+            String name = o.get("name").asText();
+            orders.put(name, o);
+            JsonNode init = o.get("initial");
+            String status = init.get("status").asText();
+            String stored = init.get("stored_hash").isNull() ? null : init.get("stored_hash").asText();
+            Long deregTs = init.get("deregistration_ts").isNull() ? null : init.get("deregistration_ts").asLong();
+            Long reactTs = init.get("reactivation_ts").isNull() ? null : init.get("reactivation_ts").asLong();
+            int i = 0;
+            for (JsonNode id : o.get("sequence")) {
+                String k = id.asText();
+                long t = ts.get(k);
+                boolean accepted;
+                if (k.startsWith("D")) {
+                    accepted = !(reactTs != null && t <= reactTs) && !(deregTs != null && t <= deregTs);
+                    if (accepted) {
+                        stored = ChatCryptoUtils.envelopeHash(env.get(k));
+                        deregTs = t;
+                        status = "DEREGISTERED";
+                    }
+                } else {
+                    String names = ((ReactivateUserRequestBean) env.get(k)).getPl().getReactivates();
+                    accepted = "DEREGISTERED".equals(status) && names.equals(stored) && t > deregTs;
+                    if (accepted) {
+                        status = "REGISTERED";
+                        reactTs = t;
+                    }
+                }
+                JsonNode step = o.get("steps").get(i++);
+                assertEquals(k, step.get("envelope").asText(), name);
+                assertEquals(accepted, step.get("accepted").asBoolean(), name + " step " + i);
+                assertEquals(status, step.get("status").asText(), name + " step " + i);
+                assertEquals(stored, step.get("stored_hash").isNull() ? null : step.get("stored_hash").asText(),
+                        name + " step " + i);
+            }
+            assertEquals(status, o.get("final").get("status").asText(), name);
+        }
+        assertEquals(Set.of("in_order", "r2_before_d2", "d1_replayed_after_r2", "only_d2_r2_to_a_client_that_saw_d1"),
+                orders.keySet());
+        assertEquals("REGISTERED", orders.get("in_order").get("final").get("status").asText());
+        assertEquals(h2, orders.get("in_order").get("final").get("stored_hash").asText());
+        // R2 arrives while the client still holds R1's state: ignored; D2 then wins until R2 is served again
+        assertEquals("DEREGISTERED", orders.get("r2_before_d2").get("final").get("status").asText());
+        assertFalse(orders.get("d1_replayed_after_r2").get("steps").get(4).get("accepted").asBoolean(),
+                "a replayed old deregistration is ignored");
+        assertEquals("REGISTERED", orders.get("d1_replayed_after_r2").get("final").get("status").asText());
+        assertEquals("REGISTERED",
+                orders.get("only_d2_r2_to_a_client_that_saw_d1").get("final").get("status").asText());
+    }
+
+    /** v1.4 (Q-5): every reactivation in the file carries its own registration, same signer, same nonce. */
+    @Test
+    void reactivations_carryTheirRegistration() throws Exception {
+        int n = 0;
+        for (JsonNode c : root.get("requests")) {
+            if (!"REACTIVATE_USER".equals(c.get("message_type").asText())) {
+                continue;
+            }
+            JsonNode reg = c.get("pl").get("registration");
+            assertNotNull(reg, c.get("name").asText());
+            assertEquals(c.get("envelope").get("from").asText(), reg.get("from").asText());
+            assertEquals("REGISTER_USER_SIGNED_REQUEST", reg.get("message_type").asText());
+            assertEquals(c.get("pl").get("nonce").get("nonce").asText(),
+                    reg.get("register_user_request_signed_content").get("nonce").get("nonce").asText());
+            ChatCryptoUtils.verifySignedMessage(M.writeValueAsString(reg));
+            n++;
+        }
+        assertEquals(2, n);
+    }
+
     /** v1.3 §2.2: a genuine envelope relabelled as another type is rejected (a leave sent as a delete included). */
     @Test
     void relabelledEnvelopes_areRejected() throws Exception {
