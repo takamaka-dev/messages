@@ -730,7 +730,14 @@ public final class DeletionTombstoneVectorGenerator {
             {"bad_json", "TKM-REFUSAL:{\"code\":"},
             {"not_an_object", "TKM-REFUSAL:[\"NOT_MEMBER\"]"},
             {"no_code", "TKM-REFUSAL:{\"key\":\"chat.refusal.notMember\",\"server_time\":1765360400123}"},
-            {"trailing_text", "TKM-REFUSAL:{\"code\":\"NOT_MEMBER\"} and more"}}) {
+            {"trailing_text", "TKM-REFUSAL:{\"code\":\"NOT_MEMBER\"} and more"},
+            // Iris §7.301 L-8 / M-3: '{' right after the colon, and the code matched exactly, untrimmed
+            {"space_after_colon", "TKM-REFUSAL: {\"code\":\"NOT_MEMBER\",\"key\":\"chat.refusal.notMember\","
+                + "\"server_time\":1765360400123}"},
+            {"padded_code", "TKM-REFUSAL:{\"code\":\" NOT_MEMBER \",\"key\":\"chat.refusal.notMember\","
+                + "\"server_time\":1765360400123}"},
+            {"lowercase_code", "TKM-REFUSAL:{\"code\":\"not_member\",\"key\":\"chat.refusal.notMember\","
+                + "\"server_time\":1765360400123}"}}) {
             ObjectNode c = notRefusals.addObject();
             c.put("name", t[0]);
             c.put("text", t[1]);

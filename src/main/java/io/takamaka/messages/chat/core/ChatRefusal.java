@@ -55,8 +55,14 @@ import lombok.NoArgsConstructor;
     "deleted_at", "envelope"})
 public class ChatRefusal {
 
-    /** The ERROR-frame prefix. The text must START with it to be a structured refusal. */
+    /** The ERROR-frame prefix. The text must START with it, followed at once by {@code '{'}, to be a refusal. */
     public static final String PREFIX = "TKM-REFUSAL:";
+
+    /**
+     * The only accepted form of {@code code}, matched exactly (no trimming): an uppercase letter, then up to 39
+     * uppercase letters, digits or underscores. Every {@link ChatRefusalCodes} constant matches it.
+     */
+    public static final java.util.regex.Pattern CODE_PATTERN = java.util.regex.Pattern.compile("^[A-Z][A-Z0-9_]{0,39}$");
 
     /**
      * This class's own mapper: compact, tolerant of unknown keys, strict on trailing tokens, independent of the
@@ -149,11 +155,16 @@ public class ChatRefusal {
      * Parse an ERROR-frame message.
      *
      * @param errorText the error message as received; may be {@code null}
-     * @return the refusal, or empty when the text does not START with {@link #PREFIX} (a legacy free-text error), when
-     * what follows is not exactly one JSON object, or when it has no non-blank {@code code}
+     * <p>Strict, the same rule on the Java and Dart sides (Iris §7.301 L-8 / M-3): the text must start with
+     * {@link #PREFIX} immediately followed by {@code '{'} (no whitespace in between, although a JSON parser would
+     * tolerate it), what follows must be exactly one JSON object, and {@code code} must match {@link #CODE_PATTERN}
+     * exactly, untrimmed.</p>
+     *
+     * @return the refusal, or empty when the text is not a refusal by that rule (e.g. a legacy free-text error)
      */
     public static Optional<ChatRefusal> parse(String errorText) {
-        if (errorText == null || !errorText.startsWith(PREFIX)) {
+        if (errorText == null || !errorText.startsWith(PREFIX)
+                || errorText.length() == PREFIX.length() || errorText.charAt(PREFIX.length()) != '{') {
             return Optional.empty();
         }
         try {
@@ -162,7 +173,7 @@ public class ChatRefusal {
                 return Optional.empty();
             }
             ChatRefusal r = MAPPER.treeToValue(node, ChatRefusal.class);
-            if (r.getCode() == null || r.getCode().isBlank()) {
+            if (r.getCode() == null || !CODE_PATTERN.matcher(r.getCode()).matches()) {
                 return Optional.empty();
             }
             return Optional.of(r);

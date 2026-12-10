@@ -115,6 +115,32 @@ class ChatRefusalTest {
                 .orElseThrow().getCode());
     }
 
+    /** Iris §7.301 L-8 / M-3: every code constant matches the exact code pattern the parser enforces. */
+    @Test
+    void everyCodeConstant_matchesTheCodePattern() {
+        for (String code : ChatRefusalCodes.all()) {
+            assertTrue(ChatRefusal.CODE_PATTERN.matcher(code).matches(), code);
+            assertTrue(ChatRefusal.parse(ChatRefusal.of(code, 1L).format()).isPresent(), code);
+        }
+        assertFalse(ChatRefusal.CODE_PATTERN.matcher("A".repeat(41)).matches(), "41 chars");
+        assertTrue(ChatRefusal.CODE_PATTERN.matcher("A".repeat(40)).matches(), "40 chars");
+        assertFalse(ChatRefusal.CODE_PATTERN.matcher("NOT_MEMBER\n").matches(), "trailing newline");
+        assertFalse(ChatRefusal.CODE_PATTERN.matcher("1NOT_MEMBER").matches(), "leading digit");
+    }
+
+    /** Iris §7.301 L-8 / M-3: '{' right after the colon; the code exact, untrimmed, uppercase. */
+    @Test
+    void parse_isStrictOnTheBraceAndTheCode() {
+        String body = "{\"code\":\"NOT_MEMBER\",\"key\":\"chat.refusal.notMember\",\"server_time\":1}";
+        assertTrue(ChatRefusal.parse("TKM-REFUSAL:" + body).isPresent());
+        assertTrue(ChatRefusal.parse("TKM-REFUSAL: " + body).isEmpty(), "space after the colon");
+        assertTrue(ChatRefusal.parse("TKM-REFUSAL:\n" + body).isEmpty(), "newline after the colon");
+        assertTrue(ChatRefusal.parse("TKM-REFUSAL:{\"code\":\" NOT_MEMBER \"}").isEmpty(), "padded code");
+        assertTrue(ChatRefusal.parse("TKM-REFUSAL:{\"code\":\"not_member\"}").isEmpty(), "lowercase code");
+        assertTrue(ChatRefusal.parse("TKM-REFUSAL:{\"code\":\"NOT-MEMBER\"}").isEmpty(), "dash");
+        assertTrue(ChatRefusal.parse("TKM-REFUSAL:{\"code\":42}").isEmpty(), "number");
+    }
+
     @Test
     void tombstoneResponse_successAndFailure() throws Exception {
         TombstoneResponseBean ok = TombstoneResponseBean.ok(10L, 9L, "ab");

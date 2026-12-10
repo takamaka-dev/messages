@@ -524,6 +524,8 @@ class DeletionTombstoneVectorFileTest {
             assertEquals(c.get("parsed"), M.valueToTree(r), name);
             assertEquals(t, r.format(), name);
             assertEquals(c.get("code").asText(), r.getCode(), name);
+            assertTrue(ChatRefusal.CODE_PATTERN.matcher(r.getCode()).matches(), name);
+            assertEquals('{', t.charAt(ChatRefusal.PREFIX.length()), name);
             assertEquals(ChatRefusalCodes.keyOf(r.getCode()), r.getKey(), name);
             assertNotNull(r.getServerTime(), name);
             assertFalse(ChatRefusalCodes.violatesWording(t), name + ": " + t);
@@ -534,9 +536,13 @@ class DeletionTombstoneVectorFileTest {
         }
         assertEquals(new HashSet<>(ChatRefusalCodes.all()), codes);
         assertTrue(codes.contains(ChatRefusalCodes.MESSAGE_PURGED));
+        Set<String> notRefusals = new HashSet<>();
         for (JsonNode c : root.get("not_refusals")) {
             assertTrue(ChatRefusal.parse(c.get("text").asText()).isEmpty(), c.get("name").asText());
+            notRefusals.add(c.get("name").asText());
         }
+        // Iris §7.301 L-8 / M-3
+        assertTrue(notRefusals.containsAll(Set.of("space_after_colon", "padded_code", "lowercase_code")));
     }
 
     @Test

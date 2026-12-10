@@ -1717,6 +1717,18 @@
     {
       "name" : "trailing_text",
       "text" : "TKM-REFUSAL:{\"code\":\"NOT_MEMBER\"} and more"
+    },
+    {
+      "name" : "space_after_colon",
+      "text" : "TKM-REFUSAL: {\"code\":\"NOT_MEMBER\",\"key\":\"chat.refusal.notMember\",\"server_time\":1765360400123}"
+    },
+    {
+      "name" : "padded_code",
+      "text" : "TKM-REFUSAL:{\"code\":\" NOT_MEMBER \",\"key\":\"chat.refusal.notMember\",\"server_time\":1765360400123}"
+    },
+    {
+      "name" : "lowercase_code",
+      "text" : "TKM-REFUSAL:{\"code\":\"not_member\",\"key\":\"chat.refusal.notMember\",\"server_time\":1765360400123}"
     }
   ],
   "freshness" : [
