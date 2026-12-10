@@ -28,6 +28,12 @@ import io.takamaka.messages.chat.user.RegisterUserRequestBean;
 import io.takamaka.messages.chat.user.RegisterUserRequestSignedContentBean;
 import io.takamaka.messages.chat.user.RequestUserKeyRequestBean;
 import io.takamaka.messages.chat.user.RequestUserKeyRequestSignedContentBean;
+import io.takamaka.messages.chat.user.DeregisterUserRequestBean;
+import io.takamaka.messages.chat.user.DeregisterUserSignedContentBean;
+import io.takamaka.messages.chat.user.ReactivateUserRequestBean;
+import io.takamaka.messages.chat.user.ReactivateUserSignedContentBean;
+import io.takamaka.messages.chat.user.RequestKeyStatusRequestBean;
+import io.takamaka.messages.chat.user.RequestKeyStatusSignedContentBean;
 import io.takamaka.messages.chat.conversation.RetrieveAllConversationsRequestBean;
 import io.takamaka.messages.chat.conversation.RetrieveAllConversationsRequestContentBean;
 import io.takamaka.messages.chat.conversation.RetrieveConversationRequestBean;
@@ -456,6 +462,137 @@ public class ChatCryptoUtils {
                     signIwk.getPublicKeyAtIndexURL64(signIwkIndex),
                     signature,
                     CHAT_MESSAGE_TYPES.DELETE_MESSAGE.name(),
+                    signIwk.getWalletCypher().name());
+        } catch (MessageException | WalletException | JsonProcessingException ex) {
+            throw new CryptoMessageException(ex);
+        }
+    }
+
+    // ===== DR-078: deletion, leave and deregistration (DELETION_WIRE_CONTRACT v1.1) =====
+    // Every builder signs JCS(pl) only (SimpleRequestHelper.getCanonicalJson). ts is REQUIRED by the server for
+    // these six types (R-E stage 1): pass the signing moment corrected by the per-server clock offset
+    // (serverinfo.serverTime / STALE_TIMESTAMP.server_time). aud is optional (P-13): serverinfo.audience or null.
+
+    /**
+     * The envelope hash of the contract §2.3: SHA3-256 of the UTF-8 JCS canonical form of the COMPLETE envelope (all
+     * five top-level keys, signature included), lowercase hex, 64 chars. The same function as
+     * {@code conversation_hash_name}. It is the deregistration tombstone id ({@code deregistration_hash}, named by
+     * {@code reactivates}) and the {@code envelope_hash} of every {@code TombstoneResponseBean}. Whitespace-proof:
+     * any party recomputes it from the parsed envelope.
+     *
+     * @param envelope the signed envelope (a {@link SignedMessageBean} subclass carrying its {@code pl})
+     * @return 64 lowercase hex chars
+     * @throws ChatMessageException when the envelope cannot be canonicalised or hashed
+     */
+    public static final String envelopeHash(final SignedMessageBean envelope) throws ChatMessageException {
+        if (envelope == null) {
+            throw new ChatMessageException("null envelope");
+        }
+        try {
+            return TkmSignUtils.Hash256ToHex(SimpleRequestHelper.getCanonicalJson(envelope));
+        } catch (JsonProcessingException | HashEncodeException | HashAlgorithmNotFoundException
+                | HashProviderNotFoundException ex) {
+            throw new ChatMessageException(ex);
+        }
+    }
+
+    /**
+     * Build a signed {@code DEREGISTER_USER} (contract §3.1): {@code pl = {nonce, ts, aud?}}.
+     *
+     * @param nonce the server nonce ({@code nonce} route)
+     * @param ts the signing moment, ms since the epoch (required by the server)
+     * @param aud {@code serverinfo.audience}, or {@code null}
+     * @param signIwk the identity wallet
+     * @param signIwkIndex the identity key index
+     * @return the signed envelope
+     * @throws CryptoMessageException on a signing failure
+     */
+    public static final DeregisterUserRequestBean getSignedDeregisterUserRequest(
+            final NonceResponseBean nonce,
+            final Long ts,
+            final String aud,
+            final InstanceWalletKeystoreInterface signIwk,
+            final int signIwkIndex
+    ) throws CryptoMessageException {
+        try {
+            final DeregisterUserSignedContentBean pl = new DeregisterUserSignedContentBean(nonce, ts, aud);
+            final String signature = SimpleRequestHelper.signChatMessage(
+                    SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
+            return new DeregisterUserRequestBean(
+                    pl,
+                    signIwk.getPublicKeyAtIndexURL64(signIwkIndex),
+                    signature,
+                    CHAT_MESSAGE_TYPES.DEREGISTER_USER.name(),
+                    signIwk.getWalletCypher().name());
+        } catch (MessageException | WalletException | JsonProcessingException ex) {
+            throw new CryptoMessageException(ex);
+        }
+    }
+
+    /**
+     * Build a signed {@code REACTIVATE_USER} (contract §3.2, R-A):
+     * {@code pl = {nonce, ts, aud?, reactivate: true, reactivates}}.
+     *
+     * @param nonce the server nonce
+     * @param ts the signing moment, ms since the epoch (required)
+     * @param aud {@code serverinfo.audience}, or {@code null}
+     * @param reactivates the {@link #envelopeHash} of the LATEST deregistration envelope of this identity
+     * @param signIwk the identity wallet
+     * @param signIwkIndex the identity key index
+     * @return the signed envelope
+     * @throws CryptoMessageException on a signing failure
+     */
+    public static final ReactivateUserRequestBean getSignedReactivateUserRequest(
+            final NonceResponseBean nonce,
+            final Long ts,
+            final String aud,
+            final String reactivates,
+            final InstanceWalletKeystoreInterface signIwk,
+            final int signIwkIndex
+    ) throws CryptoMessageException {
+        try {
+            final ReactivateUserSignedContentBean pl = new ReactivateUserSignedContentBean(
+                    nonce, ts, aud, Boolean.TRUE, reactivates);
+            final String signature = SimpleRequestHelper.signChatMessage(
+                    SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
+            return new ReactivateUserRequestBean(
+                    pl,
+                    signIwk.getPublicKeyAtIndexURL64(signIwkIndex),
+                    signature,
+                    CHAT_MESSAGE_TYPES.REACTIVATE_USER.name(),
+                    signIwk.getWalletCypher().name());
+        } catch (MessageException | WalletException | JsonProcessingException ex) {
+            throw new CryptoMessageException(ex);
+        }
+    }
+
+    /**
+     * Build a signed {@code REQUEST_KEY_STATUS} (contract §3.3): {@code pl = {addresses, ts, aud?}} (no nonce).
+     *
+     * @param addresses 1..50 identities, answered in this order
+     * @param ts the signing moment, ms since the epoch (required)
+     * @param aud {@code serverinfo.audience}, or {@code null}
+     * @param signIwk the reader's wallet
+     * @param signIwkIndex the reader's key index
+     * @return the signed envelope
+     * @throws CryptoMessageException on a signing failure
+     */
+    public static final RequestKeyStatusRequestBean getSignedRequestKeyStatusRequest(
+            final List<String> addresses,
+            final Long ts,
+            final String aud,
+            final InstanceWalletKeystoreInterface signIwk,
+            final int signIwkIndex
+    ) throws CryptoMessageException {
+        try {
+            final RequestKeyStatusSignedContentBean pl = new RequestKeyStatusSignedContentBean(addresses, ts, aud);
+            final String signature = SimpleRequestHelper.signChatMessage(
+                    SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
+            return new RequestKeyStatusRequestBean(
+                    pl,
+                    signIwk.getPublicKeyAtIndexURL64(signIwkIndex),
+                    signature,
+                    CHAT_MESSAGE_TYPES.REQUEST_KEY_STATUS.name(),
                     signIwk.getWalletCypher().name());
         } catch (MessageException | WalletException | JsonProcessingException ex) {
             throw new CryptoMessageException(ex);
@@ -1642,6 +1779,35 @@ public class ChatCryptoUtils {
                     }
                     jsonCanonical = SimpleRequestHelper.getCanonicalJson(voipTokenRequestBean.getVoipTokenSignedContentBean());
                     returnObj = voipTokenRequestBean;
+                }
+                // ===== DR-078 (DELETION_WIRE_CONTRACT v1.1): the signature covers JCS(pl) only; a missing pl is
+                // refused before any canonicalisation (no "null" canonical form can ever verify).
+                case "DEREGISTER_USER" -> {
+                    final DeregisterUserRequestBean deregisterUserRequestBean = TkmTextUtils.getJacksonMapper()
+                            .readValue(messageJson, DeregisterUserRequestBean.class);
+                    if (deregisterUserRequestBean.getPl() == null) {
+                        throw new InvalidChatMessageSignatureException("missing pl");
+                    }
+                    jsonCanonical = SimpleRequestHelper.getCanonicalJson(deregisterUserRequestBean.getPl());
+                    returnObj = deregisterUserRequestBean;
+                }
+                case "REACTIVATE_USER" -> {
+                    final ReactivateUserRequestBean reactivateUserRequestBean = TkmTextUtils.getJacksonMapper()
+                            .readValue(messageJson, ReactivateUserRequestBean.class);
+                    if (reactivateUserRequestBean.getPl() == null) {
+                        throw new InvalidChatMessageSignatureException("missing pl");
+                    }
+                    jsonCanonical = SimpleRequestHelper.getCanonicalJson(reactivateUserRequestBean.getPl());
+                    returnObj = reactivateUserRequestBean;
+                }
+                case "REQUEST_KEY_STATUS" -> {
+                    final RequestKeyStatusRequestBean requestKeyStatusRequestBean = TkmTextUtils.getJacksonMapper()
+                            .readValue(messageJson, RequestKeyStatusRequestBean.class);
+                    if (requestKeyStatusRequestBean.getPl() == null) {
+                        throw new InvalidChatMessageSignatureException("missing pl");
+                    }
+                    jsonCanonical = SimpleRequestHelper.getCanonicalJson(requestKeyStatusRequestBean.getPl());
+                    returnObj = requestKeyStatusRequestBean;
                 }
 
                 default ->
