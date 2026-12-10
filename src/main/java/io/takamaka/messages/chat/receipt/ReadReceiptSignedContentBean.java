@@ -15,6 +15,7 @@
  */
 package io.takamaka.messages.chat.receipt;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
@@ -59,4 +60,27 @@ public class ReadReceiptSignedContentBean {
     /** Cipher version (e.g. "v0_1_a") — resolves crypto params (DR-006 §P9 model-b). */
     @JsonProperty("v")
     private String cipherVersion;
+
+    /**
+     * Optional signed freshness timestamp, ms since the epoch (DR-078 R-E, contract §7). Stage 1: understood
+     * (window-checked when present), emitted by nobody. {@code NON_NULL} on this field only, so a receipt without
+     * it canonicalises byte-identically to 1.16.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("ts")
+    private Long ts;
+
+    /**
+     * The legacy (pre-1.17) five-field constructor, kept explicitly so downstream callers compile unchanged.
+     *
+     * @param conversationHashName the conversation hash
+     * @param encryptedWatermark the encrypted watermark
+     * @param iv the IV
+     * @param protocolVersion the receipt protocol version
+     * @param cipherVersion the cipher version
+     */
+    public ReadReceiptSignedContentBean(String conversationHashName, String encryptedWatermark, String iv,
+            String protocolVersion, String cipherVersion) {
+        this(conversationHashName, encryptedWatermark, iv, protocolVersion, cipherVersion, null);
+    }
 }

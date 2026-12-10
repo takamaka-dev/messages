@@ -121,6 +121,21 @@ public enum CHAT_MESSAGE_TYPES {
      * of the conversation: the server also caps a page in BYTES (rschat F281), so a non-empty page
      * can be shorter than asked while older messages exist. Appended last so no existing ordinal moves.
      */
-    RETRIEVE_MESSAGE_FROM_CONVERSATION_BEFORE_SIGNATURE
+    RETRIEVE_MESSAGE_FROM_CONVERSATION_BEFORE_SIGNATURE,
+    // ===== Deletion, leave and deregistration (DR-078, DELETION_WIRE_CONTRACT v1.1 §2.4; protocol 1.3) =====
+    // Appended last so no existing ordinal moves. Each needs its ChatCryptoUtils.verifySignedMessage arm.
+    // The signature covers JCS(pl) only; every pl carries a REQUIRED signed ts (R-E stage 1) and an optional aud.
+    /** {@code deregisteruser}: the identity deletes its account on this server; the envelope is the tombstone. */
+    DEREGISTER_USER,
+    /** {@code reactivateuser}: consent to come back, naming the LATEST deregistration envelope hash (R-A). */
+    REACTIVATE_USER,
+    /** {@code requestkeystatus}: a signed read of the account state of 1..50 addresses (no nonce). */
+    REQUEST_KEY_STATUS,
+    /** {@code leaveconversation}: any active member leaves; its own rows are purged (R-B). */
+    LEAVE_CONVERSATION,
+    /** {@code deleteconversation}: the owner (creator) deletes the whole conversation (R-C). */
+    DELETE_CONVERSATION,
+    /** {@code retrieveconversationevents}: catch-up of signed membership events since a cursor (no nonce). */
+    RETRIEVE_CONVERSATION_EVENTS
 
 }

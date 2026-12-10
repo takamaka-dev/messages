@@ -15,6 +15,7 @@
  */
 package io.takamaka.messages.chat.attachment;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.takamaka.extra.beans.StreamEncryptedDescriptor;
 import lombok.AllArgsConstructor;
@@ -54,5 +55,27 @@ public class UploadRequestBean {
      */
     private Long size;
     private StreamEncryptedDescriptor sed;
+
+    /**
+     * Optional signed freshness timestamp, ms since the epoch (DR-078 R-E, contract §7). Stage 1: understood
+     * (window-checked when present), emitted by nobody. {@code NON_NULL} on this field only, so an upload request
+     * without it canonicalises byte-identically to 1.16.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("ts")
+    private Long ts;
+
+    /**
+     * The legacy (pre-1.17) four-field constructor, kept explicitly so downstream callers compile unchanged.
+     *
+     * @param topicTitle the conversation hash the upload belongs to
+     * @param uploadContentIdentifingHash the upload content identifying hash
+     * @param size the declared encoded size
+     * @param sed the stream encryption descriptor
+     */
+    public UploadRequestBean(String topicTitle, String uploadContentIdentifingHash, Long size,
+            StreamEncryptedDescriptor sed) {
+        this(topicTitle, uploadContentIdentifingHash, size, sed, null);
+    }
 
 }

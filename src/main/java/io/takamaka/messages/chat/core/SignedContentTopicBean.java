@@ -15,6 +15,7 @@
  */
 package io.takamaka.messages.chat.core;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.takamaka.extra.beans.EncMessageBean;
 import io.takamaka.messages.chat.conversation.TopicKeyDistributionMapBean;
@@ -51,4 +52,26 @@ public class SignedContentTopicBean {
      */
     @JsonProperty("topic_members_map")
     private TopicKeyDistributionMapBean topicMembersMap;
+
+    /**
+     * Optional signed freshness timestamp of the creation, ms since the epoch (DR-078 R-E, contract §7). Stage 1:
+     * understood (window-checked when present), emitted by nobody. {@code NON_NULL} on this field only, so a
+     * creation without it canonicalises byte-identically to 1.16.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("ts")
+    private Long ts;
+
+    /**
+     * The legacy (pre-1.17) four-field constructor, kept explicitly so downstream callers compile unchanged.
+     *
+     * @param topicTitleHash the topic title hash
+     * @param topicSymmetricKeySignature the topic symmetric key signature
+     * @param topicDescription the encrypted topic description
+     * @param topicMembersMap the members with their encrypted symmetric key
+     */
+    public SignedContentTopicBean(String topicTitleHash, String topicSymmetricKeySignature,
+            EncMessageBean topicDescription, TopicKeyDistributionMapBean topicMembersMap) {
+        this(topicTitleHash, topicSymmetricKeySignature, topicDescription, topicMembersMap, null);
+    }
 }

@@ -29,8 +29,10 @@ import lombok.NoArgsConstructor;
  * from {@code MessageProtocolVersion}; the supported range a client can rely on
  * is {@code protocolMajor.protocolMinMinor}..{@code protocolMajor.protocolMaxMinor}.</p>
  *
- * <p>The response is intentionally static (no timestamp): server time is already
- * provided by the {@code nonce} endpoint via {@link NonceResponseBean}.</p>
+ * <p>Until manifest {@code 1.8} the response was static (no timestamp): server time was
+ * provided by the {@code nonce} endpoint via {@link NonceResponseBean}. Since {@code 1.9}
+ * (DR-078) it also carries {@link #serverTime}, for the clock offset of the signed
+ * freshness {@code ts}, and the stage-2 switch {@link #signedTimestamps}.</p>
  *
  * <h3>Transport characteristics (manifest v1.1)</h3>
  * <p>Since manifest {@code 1.1} the probe also advertises the server's
@@ -82,6 +84,10 @@ public class ServerInfoResponseBean {
      * Current capability-manifest schema version. Bump on additive field
      * changes to this bean. Decoupled from {@code MessageProtocolVersion}.
      * Absent on pre-1.1 servers ⇒ clients treat as {@code "1.0"}.
+     *
+     * <p>DR-078 (contract §7): the bump to {@code "1.9"} ({@link #serverTime}, {@link #signedTimestamps}) is HELD on
+     * this branch: the FCM/VoIP vector generators build their «1.8» serverinfo samples from this constant, so the bump
+     * must land together with re-pinning those generators and tests (outside the Messages tombstone claim).</p>
      */
     public static final String MANIFEST_VERSION_CURRENT = "1.8";
 
@@ -272,6 +278,43 @@ public class ServerInfoResponseBean {
      */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
     private java.util.List<String> voipPushSealSuites;
+
+    /**
+     * Manifest {@code 1.9+} (DR-078, DELETION_WIRE_CONTRACT v1.1 §7): the server's clock at the moment it answered,
+     * in MILLISECONDS since the epoch. Informational: a client derives its per-server clock offset from it (in memory)
+     * so the signed freshness {@code ts} it emits lands inside the server window (24 h back / 15 min forward).
+     * Unsigned like the whole manifest: it corrects a clock, it never authorises anything.
+     *
+     * <p>A wrapper with {@code NON_NULL} on this field only, as {@link #pushSealSuites}: {@code null} &rArr; a server
+     * older than 1.9 (absent on the wire), and every manifest built without it serialises byte-identically.</p>
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Long serverTime;
+
+    /**
+     * Manifest {@code 1.9+} (DR-078 R-E, P-11): the stage-2 switch. {@code true} &rArr; senders emit the signed
+     * {@code ts} on ordinary messages, creation, read receipts and uploads; {@code false} or absent &rArr; they do
+     * NOT (stage 1: every server sends {@code false}). The four new request types carry {@code ts} whatever this says.
+     * {@code null} &rArr; a server older than 1.9: treat as {@code false}. {@code NON_NULL} on this field only.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Boolean signedTimestamps;
+
+    /**
+     * The manifest without {@link #serverTime} / {@link #signedTimestamps} (the 1.8 field set of DR-074 amendment 2);
+     * kept explicitly so existing callers (rschat's {@code serverinfo} route, the vector generators) compile unchanged.
+     */
+    public ServerInfoResponseBean(String serverVersion, String protocolCurrent, int protocolMajor, int protocolMinMinor,
+            int protocolMaxMinor, String manifestVersion, long maxFramePayloadLength, long maxAttachmentSizeBytes,
+            int messageBurst, int messagePerMinute, long editDeleteWindowMs, java.util.Set<String> supportedRoutes,
+            long maxEncryptedContentSizeBytes, io.takamaka.messages.chat.profile.ProfileLimitsBean profile,
+            String audience, java.util.Set<String> fcmTokenCapabilities, java.util.List<String> pushSealSuites,
+            java.util.List<String> voipPushSealSuites) {
+        this(serverVersion, protocolCurrent, protocolMajor, protocolMinMinor, protocolMaxMinor, manifestVersion,
+                maxFramePayloadLength, maxAttachmentSizeBytes, messageBurst, messagePerMinute, editDeleteWindowMs,
+                supportedRoutes, maxEncryptedContentSizeBytes, profile, audience, fcmTokenCapabilities, pushSealSuites,
+                voipPushSealSuites, null, null);
+    }
 
     /**
      * The manifest without {@link #voipPushSealSuites} (the field set of DR-063); kept explicitly so existing callers

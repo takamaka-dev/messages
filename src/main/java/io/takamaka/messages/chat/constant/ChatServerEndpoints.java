@@ -45,6 +45,45 @@ public class ChatServerEndpoints {
      */
     public static final String RETRIEVE_DELETIONS = "retrievedeletions";
 
+    // ---- Deletion, leave and deregistration (DR-078, DELETION_WIRE_CONTRACT v1.1 §2.4; protocol 1.3) -------------
+    // Route = the message_type lowercased without separators. Writes answer a TombstoneResponseBean; refusals are
+    // uppercase error_code values (ChatRefusalCodes) with the ChatRefusal detail in TombstoneResponseBean.refusal.
+
+    /**
+     * Request-response: the signer deregisters its identity on this server (contract §3.1). Signed, nonce, ts.
+     */
+    public static final String DEREGISTER_USER = "deregisteruser";
+
+    /**
+     * Request-response: the signer reactivates a deregistered identity, naming the latest deregistration envelope
+     * hash (contract §3.2). Signed, nonce, ts. An ordinary {@code registeruser} follows at once.
+     */
+    public static final String REACTIVATE_USER = "reactivateuser";
+
+    /**
+     * Request-stream: one {@code KeyStatusBean} per requested address, in request order (contract §3.3). Signed, ts,
+     * no nonce.
+     */
+    public static final String REQUEST_KEY_STATUS = "requestkeystatus";
+
+    /**
+     * Request-response: an active member leaves a conversation; its own rows there are purged and a membership
+     * tombstone is kept (contract §4.1). Signed, nonce, ts.
+     */
+    public static final String LEAVE_CONVERSATION = "leaveconversation";
+
+    /**
+     * Request-response: the conversation owner (creator) deletes the whole conversation; a conversation tombstone is
+     * kept (contract §4.3). Signed, nonce, ts.
+     */
+    public static final String DELETE_CONVERSATION = "deleteconversation";
+
+    /**
+     * Request-stream: the signed membership events ({@code MEMBER_LEFT}, {@code MEMBER_DEREGISTERED}) of a
+     * conversation since a server-time cursor (contract §4.4). Signed, ts, no nonce.
+     */
+    public static final String RETRIEVE_CONVERSATION_EVENTS = "retrieveconversationevents";
+
     /**
      * The relative path for the user encryption/decryption keys registration
      * endpoint.
