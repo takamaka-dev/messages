@@ -29,8 +29,8 @@ import lombok.NoArgsConstructor;
  * envelope, stored verbatim, is the tombstone contacts see, and its envelope hash (§2.3) is the tombstone id a
  * reactivation must name.
  *
- * <p>{@code NON_NULL} at class level (no signed history) and {@code ignoreUnknown} (an unknown field is dropped and
- * then fails the signature: fail-closed), as every new {@code pl} of the contract (§2.2).</p>
+ * <p>{@code NON_NULL} at class level (no signed history) and STRICT ({@code ignoreUnknown = false}): an unknown key
+ * fails the parse and so the verification, as every new request and {@code pl} of the contract (§2.2, v1.4).</p>
  *
  * @author Giovanni Antino giovanni.antino@takamaka.io
  */
@@ -38,7 +38,9 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonIgnoreProperties(ignoreUnknown = true)
+// STRICT (contract v1.4, Iris §7.299 M-1): an unknown key, signed or not, top level or in pl, fails the parse and so
+// the verification; the envelope hash then never depends on how a tolerant parser dropped keys.
+@JsonIgnoreProperties(ignoreUnknown = false)
 public class DeregisterUserSignedContentBean {
 
     /**

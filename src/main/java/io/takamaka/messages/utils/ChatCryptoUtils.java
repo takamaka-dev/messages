@@ -507,6 +507,19 @@ public class ChatCryptoUtils {
      * {@code message_type}. Without it, a {@code pl} signed for one type could be relabelled as another type of the
      * same shape (an owner's leave shown as an owner delete). Refused as an invalid signature.
      */
+    private static <T> T parseStrict(final String messageJson, final Class<T> type)
+            throws JsonProcessingException, InvalidChatMessageSignatureException {
+        // contract v1.4 (Iris §7.299 M-1): the DR-078 beans are strict, and this mapper is too. An unknown key, at the
+        // top level or in pl, is refused like a bad signature instead of being dropped.
+        final com.fasterxml.jackson.databind.ObjectMapper strict = TkmTextUtils.getJacksonMapper()
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
+        try {
+            return strict.readValue(messageJson, type);
+        } catch (com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException ex) {
+            throw new InvalidChatMessageSignatureException("unknown key in a strict envelope: " + ex.getPropertyName());
+        }
+    }
+
     private static void requireSignedOp(final String op, final String messageType)
             throws InvalidChatMessageSignatureException {
         if (op == null || !op.equals(messageType)) {
@@ -2117,8 +2130,7 @@ public class ChatCryptoUtils {
                 // ===== DR-078 (DELETION_WIRE_CONTRACT v1.1): the signature covers JCS(pl) only; a missing pl is
                 // refused before any canonicalisation (no "null" canonical form can ever verify).
                 case "DEREGISTER_USER" -> {
-                    final DeregisterUserRequestBean deregisterUserRequestBean = TkmTextUtils.getJacksonMapper()
-                            .readValue(messageJson, DeregisterUserRequestBean.class);
+                    final DeregisterUserRequestBean deregisterUserRequestBean = parseStrict(messageJson, DeregisterUserRequestBean.class);
                     if (deregisterUserRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
@@ -2127,8 +2139,7 @@ public class ChatCryptoUtils {
                     returnObj = deregisterUserRequestBean;
                 }
                 case "REACTIVATE_USER" -> {
-                    final ReactivateUserRequestBean reactivateUserRequestBean = TkmTextUtils.getJacksonMapper()
-                            .readValue(messageJson, ReactivateUserRequestBean.class);
+                    final ReactivateUserRequestBean reactivateUserRequestBean = parseStrict(messageJson, ReactivateUserRequestBean.class);
                     if (reactivateUserRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
@@ -2138,8 +2149,7 @@ public class ChatCryptoUtils {
                     returnObj = reactivateUserRequestBean;
                 }
                 case "REQUEST_KEY_STATUS" -> {
-                    final RequestKeyStatusRequestBean requestKeyStatusRequestBean = TkmTextUtils.getJacksonMapper()
-                            .readValue(messageJson, RequestKeyStatusRequestBean.class);
+                    final RequestKeyStatusRequestBean requestKeyStatusRequestBean = parseStrict(messageJson, RequestKeyStatusRequestBean.class);
                     if (requestKeyStatusRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
@@ -2148,8 +2158,7 @@ public class ChatCryptoUtils {
                     returnObj = requestKeyStatusRequestBean;
                 }
                 case "LEAVE_CONVERSATION" -> {
-                    final LeaveConversationRequestBean leaveConversationRequestBean = TkmTextUtils.getJacksonMapper()
-                            .readValue(messageJson, LeaveConversationRequestBean.class);
+                    final LeaveConversationRequestBean leaveConversationRequestBean = parseStrict(messageJson, LeaveConversationRequestBean.class);
                     if (leaveConversationRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
@@ -2158,8 +2167,7 @@ public class ChatCryptoUtils {
                     returnObj = leaveConversationRequestBean;
                 }
                 case "DELETE_CONVERSATION" -> {
-                    final DeleteConversationRequestBean deleteConversationRequestBean = TkmTextUtils.getJacksonMapper()
-                            .readValue(messageJson, DeleteConversationRequestBean.class);
+                    final DeleteConversationRequestBean deleteConversationRequestBean = parseStrict(messageJson, DeleteConversationRequestBean.class);
                     if (deleteConversationRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
@@ -2168,8 +2176,7 @@ public class ChatCryptoUtils {
                     returnObj = deleteConversationRequestBean;
                 }
                 case "RETRIEVE_CONVERSATION_EVENTS" -> {
-                    final RetrieveConversationEventsRequestBean retrieveConversationEventsRequestBean = TkmTextUtils
-                            .getJacksonMapper().readValue(messageJson, RetrieveConversationEventsRequestBean.class);
+                    final RetrieveConversationEventsRequestBean retrieveConversationEventsRequestBean = parseStrict(messageJson, RetrieveConversationEventsRequestBean.class);
                     if (retrieveConversationEventsRequestBean.getPl() == null) {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }

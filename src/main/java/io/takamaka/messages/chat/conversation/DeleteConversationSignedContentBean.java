@@ -36,7 +36,9 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonIgnoreProperties(ignoreUnknown = true)
+// STRICT (contract v1.4, Iris §7.299 M-1): an unknown key, signed or not, top level or in pl, fails the parse and so
+// the verification; the envelope hash then never depends on how a tolerant parser dropped keys.
+@JsonIgnoreProperties(ignoreUnknown = false)
 public class DeleteConversationSignedContentBean {
 
     /**

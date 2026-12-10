@@ -542,6 +542,56 @@
       "reason" : "pl.op != message_type"
     }
   ],
+  "extra_key" : [
+    {
+      "name" : "leave_with_an_extra_key_at_the_top_level",
+      "where" : "envelope",
+      "extra_key" : "x_extra",
+      "envelope" : {
+        "from" : "el3xvxJnLv9S9aWD0ei3g96YGOAvdYW_yn5z1eIvCDc.",
+        "signature" : "zPaISlOCEETYVv1RTdUl2aaprHjy4BLOm4Lq_Qh9b1mmma8dj0S7WSJ9cF-83tsgz1lsyS-kCFcGpi--JulXDw..",
+        "message_type" : "LEAVE_CONVERSATION",
+        "signature_type" : "Ed25519BC",
+        "pl" : {
+          "op" : "LEAVE_CONVERSATION",
+          "conversation_hash_name" : "a1b2c3d4e5f6789012345678901234567890123456789012345678901234abcd",
+          "nonce" : {
+            "nonce" : "11111111-2222-3333-4444-000000000003",
+            "timestamp" : 1765360000003,
+            "liveness" : 60000
+          },
+          "ts" : 1765360400000
+        },
+        "x_extra" : "1"
+      },
+      "expect" : "reject",
+      "reason" : "strict beans: unknown key"
+    },
+    {
+      "name" : "leave_with_an_extra_key_inside_pl",
+      "where" : "pl",
+      "extra_key" : "x_extra",
+      "envelope" : {
+        "from" : "el3xvxJnLv9S9aWD0ei3g96YGOAvdYW_yn5z1eIvCDc.",
+        "signature" : "zPaISlOCEETYVv1RTdUl2aaprHjy4BLOm4Lq_Qh9b1mmma8dj0S7WSJ9cF-83tsgz1lsyS-kCFcGpi--JulXDw..",
+        "message_type" : "LEAVE_CONVERSATION",
+        "signature_type" : "Ed25519BC",
+        "pl" : {
+          "op" : "LEAVE_CONVERSATION",
+          "conversation_hash_name" : "a1b2c3d4e5f6789012345678901234567890123456789012345678901234abcd",
+          "nonce" : {
+            "nonce" : "11111111-2222-3333-4444-000000000003",
+            "timestamp" : 1765360000003,
+            "liveness" : 60000
+          },
+          "ts" : 1765360400000,
+          "x_extra" : "1"
+        }
+      },
+      "expect" : "reject",
+      "reason" : "strict beans: unknown key"
+    }
+  ],
   "hash_chain" : {
     "rule" : "accept a reactivation only if it verifies under the address, reactivates == the stored tombstone hash, and its pl.ts > the deregistration's pl.ts",
     "steps" : [

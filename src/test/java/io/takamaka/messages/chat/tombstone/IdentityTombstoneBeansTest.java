@@ -54,6 +54,7 @@ class IdentityTombstoneBeansTest {
     static final NonceResponseBean NONCE = new NonceResponseBean("11111111-2222-3333-4444-555555555555",
             1_765_360_000_000L, 60_000L);
     static final long TS = 1_765_360_000_500L;
+    static final String CONV = "a1b2c3d4e5f6789012345678901234567890123456789012345678901234abcd";
 
     @BeforeAll
     static void wallet() throws Exception {
@@ -118,25 +119,46 @@ class IdentityTombstoneBeansTest {
     }
 
     /**
-     * A member this verifier does not know, SIGNED by the sender, is dropped by the parse and then fails the
-     * signature (fail-closed, contract §2.2). An unsigned member appended in transit is simply dropped: the
-     * verified bean is the signed one.
+     * Contract v1.4 (Iris §7.299 M-1): the twelve DR-078 beans (six envelopes, six pl) are STRICT. One unknown key,
+     * unsigned and added in transit, at the top level of each envelope or inside each pl, fails verification; a signed
+     * unknown key in pl fails too. Twelve cases: 6 types x (envelope, pl).
      */
     @Test
-    void unknownMemberInPl_signed_failsTheSignature_unsigned_isDropped() throws Exception {
+    void unknownKey_inEachOfTheTwelveBeans_failsVerification() throws Exception {
+        java.util.List<SignedMessageBean> all = List.of(
+                ChatCryptoUtils.getSignedDeregisterUserRequest(NONCE, TS, null, iwk, 0),
+                ChatCryptoUtils.getSignedReactivateUserRequest(NONCE, TS, null, "ab".repeat(32), "ZW5jX2tleQ..",
+                        "RSA4096ENC", iwk, 0),
+                ChatCryptoUtils.getSignedRequestKeyStatusRequest(List.of("a."), TS, null, iwk, 0),
+                ChatCryptoUtils.getSignedLeaveConversationRequest(CONV, NONCE, TS, null, iwk, 0),
+                ChatCryptoUtils.getSignedDeleteConversationRequest(CONV, NONCE, TS, null, iwk, 0),
+                ChatCryptoUtils.getSignedRetrieveConversationEventsRequest(CONV, 0L, TS, null, iwk, 0));
+        int cases = 0;
+        for (SignedMessageBean req : all) {
+            String type = req.getMessageType();
+            ChatCryptoUtils.verifySignedMessage(wire(req)); // control: the untouched envelope verifies
+            ObjectNode top = M.readValue(wire(req), ObjectNode.class);
+            top.put("x_extra", "1");
+            assertThrows(InvalidChatMessageSignatureException.class,
+                    () -> ChatCryptoUtils.verifySignedMessage(M.writeValueAsString(top)), type + " envelope");
+            cases++;
+            ObjectNode inPl = M.readValue(wire(req), ObjectNode.class);
+            ((ObjectNode) inPl.get("pl")).put("x_extra", "1");
+            assertThrows(InvalidChatMessageSignatureException.class,
+                    () -> ChatCryptoUtils.verifySignedMessage(M.writeValueAsString(inPl)), type + " pl");
+            cases++;
+        }
+        assertEquals(12, cases);
+
+        // a SIGNED unknown key in pl fails as well
         DeregisterUserRequestBean req = ChatCryptoUtils.getSignedDeregisterUserRequest(NONCE, TS, null, iwk, 0);
         ObjectNode tree = M.readValue(wire(req), ObjectNode.class);
         ObjectNode pl = (ObjectNode) tree.get("pl");
         pl.put("extra", "x");
-        String signedWithExtra = SimpleRequestHelper.signChatMessage(
-                new org.erdtman.jcs.JsonCanonicalizer(M.writeValueAsString(pl)).getEncodedString(), iwk, 0);
-        ObjectNode signed = tree.deepCopy();
-        signed.put("signature", signedWithExtra);
+        tree.put("signature", SimpleRequestHelper.signChatMessage(
+                new org.erdtman.jcs.JsonCanonicalizer(M.writeValueAsString(pl)).getEncodedString(), iwk, 0));
         assertThrows(InvalidChatMessageSignatureException.class,
-                () -> ChatCryptoUtils.verifySignedMessage(M.writeValueAsString(signed)));
-
-        SignedMessageBean back = ChatCryptoUtils.verifySignedMessage(M.writeValueAsString(tree));
-        assertEquals(req.getPl(), ((DeregisterUserRequestBean) back).getPl());
+                () -> ChatCryptoUtils.verifySignedMessage(M.writeValueAsString(tree)));
     }
 
     @Test

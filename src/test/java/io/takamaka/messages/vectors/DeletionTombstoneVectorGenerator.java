@@ -87,7 +87,7 @@ import org.erdtman.jcs.JsonCanonicalizer;
  *
  * <p>Sections: {@code requests} (§9.1: the six request types, with and without {@code aud}), {@code hash_chain}
  * (§9.2), {@code reactivation_chain} (v1.4: four delivery orders), {@code relabelled} (v1.3 §2.2: relabelled
- * envelopes, {@code "expect":"reject"}), {@code cross_slot} (v1.4 H-1, {@code verifyForSlot}), {@code key_status} / {@code conversation_events} / {@code tombstone_responses} (§9.3), {@code refusals} and
+ * envelopes, {@code "expect":"reject"}), {@code extra_key} (v1.4 strict beans, reject), {@code cross_slot} (v1.4 H-1, {@code verifyForSlot}), {@code key_status} / {@code conversation_events} / {@code tombstone_responses} (§9.3), {@code refusals} and
  * {@code not_refusals} (§9.4), {@code freshness} (§9.5), {@code purged_message_fingerprint}.</p>
  *
  * @author Giovanni Antino giovanni.antino@takamaka.io
@@ -449,6 +449,25 @@ public final class DeletionTombstoneVectorGenerator {
         c.set("final", state.toNode());
     }
 
+    /** A genuine envelope with ONE unsigned extra key (top level or inside pl): a strict verifier must reject it. */
+    static void extraKeyCase(ArrayNode out, String name, SignedMessageBean e, boolean insidePl) throws Exception {
+        ObjectNode env = M.valueToTree(e);
+        ((ObjectNode) (insidePl ? env.get("pl") : env)).put("x_extra", "1");
+        try {
+            ChatCryptoUtils.verifySignedMessage(M.writeValueAsString(env));
+            throw new IllegalStateException(name + ": an envelope with an unknown key verified");
+        } catch (io.takamaka.messages.exception.InvalidChatMessageSignatureException expected) {
+            // the Java reference verdict
+        }
+        ObjectNode c = out.addObject();
+        c.put("name", name);
+        c.put("where", insidePl ? "pl" : "envelope");
+        c.put("extra_key", "x_extra");
+        c.set("envelope", env);
+        c.put("expect", "reject");
+        c.put("reason", "strict beans: unknown key");
+    }
+
     /** A genuinely signed envelope whose (unsigned) message_type was changed: every verifier must reject it. */
     static void relabelledCase(ArrayNode out, String name, SignedMessageBean e, CHAT_MESSAGE_TYPES as)
             throws Exception {
@@ -540,6 +559,11 @@ public final class DeletionTombstoneVectorGenerator {
         ArrayNode relabelled = root.putArray("relabelled");
         relabelledCase(relabelled, "leave_sent_as_delete_conversation", leave, CHAT_MESSAGE_TYPES.DELETE_CONVERSATION);
         relabelledCase(relabelled, "delete_sent_as_leave_conversation", delete, CHAT_MESSAGE_TYPES.LEAVE_CONVERSATION);
+
+        // ---- v1.4 (Iris §7.299 M-1): the new envelopes and pl are STRICT; one unsigned extra key is refused
+        ArrayNode extraKey = root.putArray("extra_key");
+        extraKeyCase(extraKey, "leave_with_an_extra_key_at_the_top_level", leave, false);
+        extraKeyCase(extraKey, "leave_with_an_extra_key_inside_pl", leave, true);
 
         // ---- §9.2 the hash chain: a reactivation names the LATEST deregistration
         ObjectNode chain = root.putObject("hash_chain");

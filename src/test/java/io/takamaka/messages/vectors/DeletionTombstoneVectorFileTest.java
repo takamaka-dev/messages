@@ -322,6 +322,60 @@ class DeletionTombstoneVectorFileTest {
         assertEquals(2, n);
     }
 
+    /** v1.4 (Iris §7.299 M-1): one unsigned extra key, at the top level or inside pl, is rejected (strict beans). */
+    @Test
+    void extraKeyEnvelopes_areRejected() throws Exception {
+        JsonNode cases = root.get("extra_key");
+        assertEquals(2, cases.size());
+        Set<String> where = new HashSet<>();
+        for (JsonNode c : cases) {
+            String name = c.get("name").asText();
+            assertEquals("reject", c.get("expect").asText(), name);
+            JsonNode env = c.get("envelope");
+            String key = c.get("extra_key").asText();
+            boolean inPl = "pl".equals(c.get("where").asText());
+            assertTrue((inPl ? env.get("pl") : env).has(key), name);
+            assertThrows(InvalidChatMessageSignatureException.class, () -> verify(env), name);
+            // without the extra key the same envelope verifies: only the key is refused
+            ObjectNode clean = env.deepCopy();
+            ((ObjectNode) (inPl ? clean.get("pl") : clean)).remove(key);
+            verify(clean);
+            where.add(c.get("where").asText());
+        }
+        assertEquals(Set.of("envelope", "pl"), where);
+    }
+
+    /**
+     * Iris's request (§7.299): every ChatRefusal built from the vectors' refusal cases goes through the §6.2 wording
+     * guard, field by field and as the full ERROR-frame text.
+     */
+    @Test
+    void everyVectorRefusal_passesTheWordingGuard() throws Exception {
+        int n = 0;
+        for (JsonNode c : root.get("refusals")) {
+            String name = c.get("name").asText();
+            ChatRefusal r = M.treeToValue(c.get("parsed"), ChatRefusal.class);
+            java.util.List<String> texts = new java.util.ArrayList<>();
+            texts.add(r.format());
+            texts.add(r.getCode());
+            texts.add(r.getKey());
+            texts.add(r.getReason());
+            texts.add(r.getDeregistrationHash());
+            texts.add(r.getEnvelope());
+            if (r.getMembers() != null) {
+                texts.addAll(r.getMembers());
+            }
+            if (r.getReasons() != null) {
+                texts.addAll(r.getReasons());
+            }
+            for (String t : texts) {
+                assertFalse(ChatRefusalCodes.violatesWording(t), name + ": " + t);
+            }
+            n++;
+        }
+        assertEquals(ChatRefusalCodes.all().size() + 1, n);
+    }
+
     /** v1.3 §2.2: a genuine envelope relabelled as another type is rejected (a leave sent as a delete included). */
     @Test
     void relabelledEnvelopes_areRejected() throws Exception {

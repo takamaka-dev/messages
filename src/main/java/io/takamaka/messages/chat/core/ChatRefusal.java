@@ -59,8 +59,8 @@ public class ChatRefusal {
     public static final String PREFIX = "TKM-REFUSAL:";
 
     /**
-     * This class's own mapper: compact, tolerant of unknown keys, strict on trailing tokens. Not the shared
-     * {@code TkmTextUtils} mapper, whose configuration other code mutates at runtime.
+     * This class's own mapper: compact, tolerant of unknown keys, strict on trailing tokens, independent of the
+     * {@code TkmTextUtils} mapper (strict on unknown keys by default) and of how callers configure their copies.
      */
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .configure(SerializationFeature.INDENT_OUTPUT, false)
