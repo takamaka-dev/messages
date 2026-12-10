@@ -84,12 +84,8 @@ public class ServerInfoResponseBean {
      * Current capability-manifest schema version. Bump on additive field
      * changes to this bean. Decoupled from {@code MessageProtocolVersion}.
      * Absent on pre-1.1 servers ⇒ clients treat as {@code "1.0"}.
-     *
-     * <p>DR-078 (contract §7): the bump to {@code "1.9"} ({@link #serverTime}, {@link #signedTimestamps}) is HELD on
-     * this branch: the FCM/VoIP vector generators build their «1.8» serverinfo samples from this constant, so the bump
-     * must land together with re-pinning those generators and tests (outside the Messages tombstone claim).</p>
      */
-    public static final String MANIFEST_VERSION_CURRENT = "1.8";
+    public static final String MANIFEST_VERSION_CURRENT = "1.9";
 
     /** Server build version, e.g. {@code "0.5.0-SNAPSHOT"} (rschat Maven version). */
     private String serverVersion;

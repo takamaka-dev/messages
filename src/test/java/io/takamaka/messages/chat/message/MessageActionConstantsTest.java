@@ -128,14 +128,15 @@ public class MessageActionConstantsTest {
 
     /**
      * The wire version is pinned by LITERALS on purpose: bumping it is a protocol event that must be a
-     * deliberate two-place edit, not something a refactor can slide through. It last moved 1.1 -> 1.2 for
+     * deliberate two-place edit, not something a refactor can slide through. It moved 1.2 -> 1.3 for DR-078 (deletion, leave,
+     * deregistration; signed ts understood) and 1.1 -> 1.2 for
      * the additive DELETE_MESSAGE command (DR-025); MIN_MINOR stayed 0, so 1.0/1.1 peers still interoperate.
      */
     @Test
     public void protocolVersion_currentConstants() {
-        assertEquals("1.2", MessageProtocolVersion.CURRENT);
+        assertEquals("1.3", MessageProtocolVersion.CURRENT);
         assertEquals(1, MessageProtocolVersion.CURRENT_MAJOR);
-        assertEquals(2, MessageProtocolVersion.CURRENT_MINOR);
+        assertEquals(3, MessageProtocolVersion.CURRENT_MINOR);
 
         // the string and the numbers are three separate constants — a half-done bump is the realistic
         // failure, and it would let a peer advertise a version it does not actually range-check

@@ -198,7 +198,7 @@ class FcmPushKeyVectorFileTest {
         assertEquals(FcmPushKeyVectorGenerator.M.writeValueAsString(si.get("without_suite")),
                 FcmPushKeyVectorGenerator.M.writeValueAsString(FcmPushKeyVectorGenerator.M.valueToTree(
                         new ServerInfoResponseBean("0.11.0-SNAPSHOT", "1.2", 1, 0, 2,
-                                ServerInfoResponseBean.MANIFEST_VERSION_CURRENT, 0L, 0L, 0, 0, 0L, null, 0L, null,
+                                "1.8" /* literal: the frozen 1.8 sample the Dart side copies */, 0L, 0L, 0, 0, 0L, null, 0L, null,
                                 "rschat:rig1", java.util.Set.of(FcmCapabilities.CALLS)))));
     }
 }

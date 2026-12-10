@@ -558,7 +558,8 @@ public final class VoipTokenVectorGenerator {
         s.setProtocolMajor(1);
         s.setProtocolMinMinor(0);
         s.setProtocolMaxMinor(2);
-        s.setManifestVersion(ServerInfoResponseBean.MANIFEST_VERSION_CURRENT);
+        // literal on purpose: a frozen 1.8 serverinfo sample the Dart side copies (not the moving MANIFEST_VERSION_CURRENT)
+        s.setManifestVersion("1.8");
         s.setAudience(AUDIENCE);
         s.setPushSealSuites(fcmSuites);
         s.setVoipPushSealSuites(voipSuites);

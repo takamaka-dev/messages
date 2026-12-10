@@ -52,11 +52,9 @@ public final class MessageProtocolVersion {
      */
     public static final String V_1_3 = "1.3";
 
-    // DR-078 (contract §2.4): CURRENT -> V_1_3 and CURRENT_MINOR -> 3 are HELD on this branch until the literal pins
-    // in MessageActionConstantsTest are re-pinned in the same change (that test is outside the Messages tombstone claim).
-    public static final String CURRENT = V_1_2;
+    public static final String CURRENT = V_1_3;
     public static final int CURRENT_MAJOR = 1;
-    public static final int CURRENT_MINOR = 2;
+    public static final int CURRENT_MINOR = 3;
 
     /**
      * Oldest MINOR (within {@link #CURRENT_MAJOR}) the server still accepts.

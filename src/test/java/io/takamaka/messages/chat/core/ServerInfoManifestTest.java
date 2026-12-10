@@ -31,7 +31,8 @@ class ServerInfoManifestTest {
         // 1.6 adds the nested `profile` limits object (DR-032).
         // 1.7 adds `audience` (DR-074 §5.8).
         // 1.8 adds `fcmTokenCapabilities` (DR-074 amendment 1, A-17).
-        assertEquals("1.8", ServerInfoResponseBean.MANIFEST_VERSION_CURRENT,
+        // 1.9 adds `serverTime` + `signedTimestamps` (DR-078, DELETION_WIRE_CONTRACT §7).
+        assertEquals("1.9", ServerInfoResponseBean.MANIFEST_VERSION_CURRENT,
                 "bump this when a field is ADDED — clients gate optional fields on it");
     }
 
@@ -173,7 +174,7 @@ class ServerInfoManifestTest {
 
         ServerInfoResponseBean back = mapper.readValue(json, ServerInfoResponseBean.class);
         assertEquals(java.util.Set.of("calls"), back.getFcmTokenCapabilities());
-        assertEquals("1.8", back.getManifestVersion());
+        assertEquals(ServerInfoResponseBean.MANIFEST_VERSION_CURRENT, back.getManifestVersion());
     }
 
     /** A 1.7 server says nothing about {@code cap}: absent reads as null (= send no cap), never as an error. */

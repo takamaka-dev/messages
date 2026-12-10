@@ -226,10 +226,12 @@ public final class FcmCapVectorGenerator {
         s18.setProtocolMajor(1);
         s18.setProtocolMinMinor(0);
         s18.setProtocolMaxMinor(2);
-        s18.setManifestVersion(ServerInfoResponseBean.MANIFEST_VERSION_CURRENT);
+        // literal on purpose: a frozen 1.8 serverinfo sample the Dart side copies (not the moving MANIFEST_VERSION_CURRENT)
+        s18.setManifestVersion("1.8");
         s18.setAudience("rschat:rig1");
         s18.setFcmTokenCapabilities(SERVER_KNOWN);
-        si.put("manifest_version_current", ServerInfoResponseBean.MANIFEST_VERSION_CURRENT);
+        // literal on purpose: the current version when these vectors (copied by the Dart side) were frozen
+        si.put("manifest_version_current", "1.8");
         si.put("member", "fcmTokenCapabilities");
         si.set("manifest_1_8_json", M.valueToTree(s18));
         ArrayNode e18 = si.putArray("manifest_1_8_expected_fcm_token_capabilities");

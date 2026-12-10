@@ -115,7 +115,8 @@ public final class FcmPushKeyVectorGenerator {
         s.setProtocolMajor(1);
         s.setProtocolMinMinor(0);
         s.setProtocolMaxMinor(2);
-        s.setManifestVersion(ServerInfoResponseBean.MANIFEST_VERSION_CURRENT);
+        // literal on purpose: a frozen 1.8 serverinfo sample the Dart side copies (not the moving MANIFEST_VERSION_CURRENT)
+        s.setManifestVersion("1.8");
         s.setAudience("rschat:rig1");
         s.setFcmTokenCapabilities(Set.of(FcmCapabilities.CALLS));
         s.setPushSealSuites(suites);
