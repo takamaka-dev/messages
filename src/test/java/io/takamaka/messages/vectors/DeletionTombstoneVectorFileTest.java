@@ -542,7 +542,8 @@ class DeletionTombstoneVectorFileTest {
             notRefusals.add(c.get("name").asText());
         }
         // Iris §7.301 L-8 / M-3
-        assertTrue(notRefusals.containsAll(Set.of("space_after_colon", "padded_code", "lowercase_code")));
+        assertTrue(notRefusals.containsAll(Set.of("space_after_colon", "padded_code", "lowercase_code",
+                "trailing_newline", "trailing_space")));
     }
 
     @Test

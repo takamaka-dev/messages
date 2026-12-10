@@ -1729,6 +1729,14 @@
     {
       "name" : "lowercase_code",
       "text" : "TKM-REFUSAL:{\"code\":\"not_member\",\"key\":\"chat.refusal.notMember\",\"server_time\":1765360400123}"
+    },
+    {
+      "name" : "trailing_newline",
+      "text" : "TKM-REFUSAL:{\"code\":\"NOT_MEMBER\",\"key\":\"chat.refusal.notMember\",\"server_time\":1765360400123}\n"
+    },
+    {
+      "name" : "trailing_space",
+      "text" : "TKM-REFUSAL:{\"code\":\"NOT_MEMBER\",\"key\":\"chat.refusal.notMember\",\"server_time\":1765360400123} "
     }
   ],
   "freshness" : [

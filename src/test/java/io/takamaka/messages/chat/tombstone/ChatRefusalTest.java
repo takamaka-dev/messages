@@ -141,6 +141,19 @@ class ChatRefusalTest {
         assertTrue(ChatRefusal.parse("TKM-REFUSAL:{\"code\":42}").isEmpty(), "number");
     }
 
+    /** Agreed with the Dart parser: the text ends exactly at the object's closing brace, no trailing character. */
+    @Test
+    void parse_refusesAnyTrailingCharacter() {
+        String text = ChatRefusal.of(ChatRefusalCodes.NOT_MEMBER, 1L).format();
+        assertTrue(ChatRefusal.parse(text).isPresent());
+        assertTrue(ChatRefusal.parse(text + "\n").isEmpty(), "trailing newline");
+        assertTrue(ChatRefusal.parse(text + " ").isEmpty(), "trailing space");
+        assertTrue(ChatRefusal.parse(text + "\r\n").isEmpty(), "trailing CRLF");
+        assertTrue(ChatRefusal.parse(text + "\t").isEmpty(), "trailing tab");
+        assertTrue(ChatRefusal.parse(text + "}").isEmpty(), "extra brace");
+        assertTrue(ChatRefusal.parse(text + " {}").isEmpty(), "a second object");
+    }
+
     @Test
     void tombstoneResponse_successAndFailure() throws Exception {
         TombstoneResponseBean ok = TombstoneResponseBean.ok(10L, 9L, "ab");

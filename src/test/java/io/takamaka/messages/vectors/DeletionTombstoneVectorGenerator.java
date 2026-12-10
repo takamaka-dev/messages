@@ -737,7 +737,12 @@ public final class DeletionTombstoneVectorGenerator {
             {"padded_code", "TKM-REFUSAL:{\"code\":\" NOT_MEMBER \",\"key\":\"chat.refusal.notMember\","
                 + "\"server_time\":1765360400123}"},
             {"lowercase_code", "TKM-REFUSAL:{\"code\":\"not_member\",\"key\":\"chat.refusal.notMember\","
-                + "\"server_time\":1765360400123}"}}) {
+                + "\"server_time\":1765360400123}"},
+            // nothing after the object, not even whitespace (agreed with the Dart parser)
+            {"trailing_newline", "TKM-REFUSAL:{\"code\":\"NOT_MEMBER\",\"key\":\"chat.refusal.notMember\","
+                + "\"server_time\":1765360400123}\n"},
+            {"trailing_space", "TKM-REFUSAL:{\"code\":\"NOT_MEMBER\",\"key\":\"chat.refusal.notMember\","
+                + "\"server_time\":1765360400123} "}}) {
             ObjectNode c = notRefusals.addObject();
             c.put("name", t[0]);
             c.put("text", t[1]);

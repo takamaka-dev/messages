@@ -157,14 +157,17 @@ public class ChatRefusal {
      * @param errorText the error message as received; may be {@code null}
      * <p>Strict, the same rule on the Java and Dart sides (Iris §7.301 L-8 / M-3): the text must start with
      * {@link #PREFIX} immediately followed by {@code '{'} (no whitespace in between, although a JSON parser would
-     * tolerate it), what follows must be exactly one JSON object, and {@code code} must match {@link #CODE_PATTERN}
-     * exactly, untrimmed.</p>
+     * tolerate it), what follows must be exactly one JSON object ending the text (no trailing character at all, not
+     * even whitespace or a newline), and {@code code} must match {@link #CODE_PATTERN} exactly, untrimmed.</p>
      *
      * @return the refusal, or empty when the text is not a refusal by that rule (e.g. a legacy free-text error)
      */
     public static Optional<ChatRefusal> parse(String errorText) {
         if (errorText == null || !errorText.startsWith(PREFIX)
-                || errorText.length() == PREFIX.length() || errorText.charAt(PREFIX.length()) != '{') {
+                || errorText.length() == PREFIX.length() || errorText.charAt(PREFIX.length()) != '{'
+                // nothing after the object, not even whitespace (FAIL_ON_TRAILING_TOKENS tolerates trailing
+                // whitespace): the last character is '}' and, with trailing tokens refused, the object is the whole rest
+                || errorText.charAt(errorText.length() - 1) != '}') {
             return Optional.empty();
         }
         try {
