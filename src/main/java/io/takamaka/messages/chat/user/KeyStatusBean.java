@@ -41,9 +41,11 @@ import lombok.NoArgsConstructor;
  * <tr><td>{@code reactivation}</td><td>after a reactivation: the reactivation envelope, verbatim</td></tr>
  * </table>
  *
- * <p>The server-internal {@code REACTIVATED} state (between {@code reactivateuser} and the following
- * {@code registeruser}) is reported as {@code DEREGISTERED} with {@code reactivation}, so no client shows a key that
- * is not there yet. {@code NON_NULL}, {@code ignoreUnknown}.</p>
+ * <p>Since contract v1.4 a reactivation carries its registration (one call), so the server moves straight to
+ * {@code REGISTERED}. Should a server still hold a reactivated-but-unregistered row, it reports it as
+ * {@code DEREGISTERED} with {@code reactivation}, so no client shows a key that is not there yet. Every envelope here
+ * is checked with {@code ChatCryptoUtils.verifyForSlot} ({@code KEY_STATUS_*} slots). {@code NON_NULL},
+ * {@code ignoreUnknown}.</p>
  *
  * @author Giovanni Antino giovanni.antino@takamaka.io
  */

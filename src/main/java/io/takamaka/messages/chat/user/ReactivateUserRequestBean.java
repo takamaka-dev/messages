@@ -26,7 +26,7 @@ import lombok.NoArgsConstructor;
 /**
  * Envelope of {@code REACTIVATE_USER} on route {@code reactivateuser} (DR-078 R-A, contract §3.2). The signature
  * covers {@code JCS(pl)} only. Stored verbatim ({@code reactivation_json}) and handed to contacts by
- * {@code requestkeystatus}; an ordinary {@code registeruser} follows it at once.
+ * {@code requestkeystatus}; since contract v1.4 it carries the registration inside its signed {@code pl} (one call).
  *
  * @author Giovanni Antino giovanni.antino@takamaka.io
  */

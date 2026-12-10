@@ -549,6 +549,124 @@ public class ChatCryptoUtils {
     }
 
     /**
+     * Where a signed envelope is served to a client (contract v1.4, H-1): each slot accepts exactly one
+     * {@code message_type}, bound to an expected signer and, for the conversation slots, to the conversation hash.
+     * Use with {@link #verifyForSlot(String, EnvelopeSlot, String, String)}.
+     *
+     * <table>
+     * <caption>Slots</caption>
+     * <tr><th>Slot</th><th>message_type</th><th>from</th><th>conversation hash</th></tr>
+     * <tr><td>{@code ConversationEventBean} {@code MEMBER_LEFT}</td><td>LEAVE_CONVERSATION</td><td>member</td>
+     * <td>bound</td></tr>
+     * <tr><td>{@code ConversationEventBean} {@code MEMBER_DEREGISTERED}</td><td>DEREGISTER_USER</td><td>member</td>
+     * <td>—</td></tr>
+     * <tr><td>{@code ConversationEventBean} {@code MEMBER_REACTIVATED}</td><td>REACTIVATE_USER</td><td>member</td>
+     * <td>—</td></tr>
+     * <tr><td>{@code CONVERSATION_DELETED} refusal {@code envelope}</td><td>DELETE_CONVERSATION</td>
+     * <td>the creator (local {@code creation_json})</td><td>bound</td></tr>
+     * <tr><td>{@code KeyStatusBean.deregistration}</td><td>DEREGISTER_USER</td><td>address</td><td>—</td></tr>
+     * <tr><td>{@code KeyStatusBean.reactivation}</td><td>REACTIVATE_USER</td><td>address</td><td>—</td></tr>
+     * <tr><td>{@code KeyStatusBean.registration}</td><td>REGISTER_USER_SIGNED_REQUEST</td><td>address</td>
+     * <td>—</td></tr>
+     * </table>
+     */
+    public enum EnvelopeSlot {
+        EVENT_MEMBER_LEFT(CHAT_MESSAGE_TYPES.LEAVE_CONVERSATION, true),
+        EVENT_MEMBER_DEREGISTERED(CHAT_MESSAGE_TYPES.DEREGISTER_USER, false),
+        EVENT_MEMBER_REACTIVATED(CHAT_MESSAGE_TYPES.REACTIVATE_USER, false),
+        REFUSAL_CONVERSATION_DELETED(CHAT_MESSAGE_TYPES.DELETE_CONVERSATION, true),
+        KEY_STATUS_DEREGISTRATION(CHAT_MESSAGE_TYPES.DEREGISTER_USER, false),
+        KEY_STATUS_REACTIVATION(CHAT_MESSAGE_TYPES.REACTIVATE_USER, false),
+        KEY_STATUS_REGISTRATION(CHAT_MESSAGE_TYPES.REGISTER_USER_SIGNED_REQUEST, false);
+
+        private final CHAT_MESSAGE_TYPES messageType;
+        private final boolean bindsConversation;
+
+        EnvelopeSlot(CHAT_MESSAGE_TYPES messageType, boolean bindsConversation) {
+            this.messageType = messageType;
+            this.bindsConversation = bindsConversation;
+        }
+
+        /** @return the only {@code message_type} this slot accepts */
+        public String messageType() {
+            return messageType.name();
+        }
+
+        /** @return whether the slot is bound to a conversation hash */
+        public boolean bindsConversation() {
+            return bindsConversation;
+        }
+    }
+
+    /**
+     * Verify an envelope for the slot it is served in (contract v1.4, H-1): {@link #verifySignedMessage(String,
+     * String...)}, then refuse unless its {@code message_type} is {@code expectedMessageType} (its signed
+     * {@code pl.op} is already bound to it for the DR-078 types), its {@code from} is {@code expectedFrom} when given,
+     * and its {@code pl.conversation_hash_name} is {@code expectedConversationHash} when given (an envelope type that
+     * carries no conversation hash is refused when one is expected).
+     *
+     * @param envelopeJson the envelope as served (verbatim JSON)
+     * @param expectedMessageType the only {@code message_type} the slot accepts
+     * @param expectedFrom the expected signer, or {@code null} for no signer binding
+     * @param expectedConversationHash the expected conversation, or {@code null} for no conversation binding
+     * @return the verified envelope
+     * @throws ChatMessageException when the envelope does not verify or does not fit the slot
+     */
+    public static final SignedMessageBean verifyForSlot(final String envelopeJson, final String expectedMessageType,
+            final String expectedFrom, final String expectedConversationHash) throws ChatMessageException {
+        if (expectedMessageType == null) {
+            throw new ChatMessageException("SLOT_MISMATCH: no expected message_type");
+        }
+        final SignedMessageBean bean = verifySignedMessage(envelopeJson);
+        if (!expectedMessageType.equals(bean.getMessageType())) {
+            throw new ChatMessageException("SLOT_MISMATCH: message_type " + bean.getMessageType() + " served as "
+                    + expectedMessageType);
+        }
+        if (expectedFrom != null && !expectedFrom.equals(bean.getFrom())) {
+            throw new ChatMessageException("SLOT_MISMATCH: unexpected signer");
+        }
+        if (expectedConversationHash != null) {
+            final String hash;
+            if (bean instanceof LeaveConversationRequestBean b) {
+                hash = b.getPl().getConversationHashName();
+            } else if (bean instanceof DeleteConversationRequestBean b) {
+                hash = b.getPl().getConversationHashName();
+            } else if (bean instanceof RetrieveConversationEventsRequestBean b) {
+                hash = b.getPl().getConversationHashName();
+            } else {
+                hash = null;
+            }
+            if (!expectedConversationHash.equals(hash)) {
+                throw new ChatMessageException("SLOT_MISMATCH: unexpected conversation");
+            }
+        }
+        return bean;
+    }
+
+    /**
+     * {@link #verifyForSlot(String, String, String, String)} for a named slot: the signer is always bound, and the
+     * conversation hash is required for the conversation slots.
+     *
+     * @param envelopeJson the envelope as served (verbatim JSON)
+     * @param slot where it is served
+     * @param expectedFrom the expected signer (member, creator or address); required
+     * @param expectedConversationHash the conversation; required when {@link EnvelopeSlot#bindsConversation()}
+     * @return the verified envelope
+     * @throws ChatMessageException when the envelope does not verify or does not fit the slot
+     */
+    public static final SignedMessageBean verifyForSlot(final String envelopeJson, final EnvelopeSlot slot,
+            final String expectedFrom, final String expectedConversationHash) throws ChatMessageException {
+        if (slot == null || expectedFrom == null) {
+            throw new ChatMessageException("SLOT_MISMATCH: slot and expected signer are required");
+        }
+        if (slot.bindsConversation() && expectedConversationHash == null) {
+            throw new ChatMessageException("SLOT_MISMATCH: " + slot + " needs the conversation hash");
+        }
+        return verifyForSlot(envelopeJson, slot.messageType(), expectedFrom,
+                slot.bindsConversation() ? expectedConversationHash : null);
+    }
+
+    /**
      * The fingerprint of a purged message (operator ruling 2026-12-10, refusal {@code MESSAGE_PURGED}): SHA3-256 of
      * the {@code message_signature} string (UTF-8; the signature is Base64URL ASCII), lowercase hex, 64 chars. It lets
      * the server refuse a resubmission of a purged message without keeping the message.

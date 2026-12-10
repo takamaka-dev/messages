@@ -56,7 +56,7 @@ public class ChatServerEndpoints {
 
     /**
      * Request-response: the signer reactivates a deregistered identity, naming the latest deregistration envelope
-     * hash (contract §3.2). Signed, nonce, ts. An ordinary {@code registeruser} follows at once.
+     * hash (contract §3.2). Signed, nonce, ts. Contract v1.4: one call, the registration travels inside the signed pl.
      */
     public static final String REACTIVATE_USER = "reactivateuser";
 
