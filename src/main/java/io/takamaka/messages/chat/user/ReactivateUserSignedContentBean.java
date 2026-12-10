@@ -25,7 +25,8 @@ import lombok.NoArgsConstructor;
 
 /**
  * The signed content ({@code pl}) of {@code REACTIVATE_USER} (DR-078 R-A, DELETION_WIRE_CONTRACT v1.1 §3.2):
- * {@code {nonce, ts, aud?, "reactivate": true, "reactivates": <deregistration_hash>}}.
+ * {@code {op, nonce, ts, aud?, "reactivate": true, "reactivates": <deregistration_hash>, "registration": {…}}}
+ * (contract v1.4: the registration travels inside the signed reactivation, one call).
  *
  * <p>{@code reactivates} names the LATEST deregistration envelope (its {@code ChatCryptoUtils.envelopeHash}, 64
  * lowercase hex). A contact that stored that tombstone hash accepts the address as registered again only if this
@@ -68,4 +69,14 @@ public class ReactivateUserSignedContentBean {
     /** The envelope hash of the latest deregistration of this identity (the tombstone id). */
     @JsonProperty("reactivates")
     private String reactivates;
+
+    /**
+     * Contract v1.4 (Q-5, one-call reactivation): the complete {@code REGISTER_USER_SIGNED_REQUEST} envelope of the
+     * identity, signed by it over its own content as an ordinary registration. Required. It sits INSIDE {@code pl}, so
+     * the reactivation signature covers it too. The verifier requires: same {@code from} as the reactivation, type
+     * {@code REGISTER_USER_SIGNED_REQUEST}, a valid signature of its own, and the same {@code nonce.nonce} as this
+     * {@code pl}. The server stores it as the identity's registration on success (no separate {@code registeruser}).
+     */
+    @JsonProperty("registration")
+    private RegisterUserRequestBean registration;
 }

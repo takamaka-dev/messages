@@ -515,6 +515,40 @@ public class ChatCryptoUtils {
     }
 
     /**
+     * Contract v1.4 (Q-5): the registration carried inside a reactivation must be present, be the same identity's
+     * {@code REGISTER_USER_SIGNED_REQUEST}, verify on its own, and share the reactivation's nonce. Refused as an
+     * invalid signature otherwise.
+     */
+    private static void requireReactivationRegistration(final ReactivateUserRequestBean reactivation)
+            throws ChatMessageException {
+        final RegisterUserRequestBean registration = reactivation.getPl().getRegistration();
+        if (registration == null) {
+            throw new InvalidChatMessageSignatureException("reactivation without registration");
+        }
+        if (reactivation.getFrom() == null || !reactivation.getFrom().equals(registration.getFrom())) {
+            throw new InvalidChatMessageSignatureException("registration signed by another identity");
+        }
+        if (!CHAT_MESSAGE_TYPES.REGISTER_USER_SIGNED_REQUEST.name().equals(registration.getMessageType())) {
+            throw new InvalidChatMessageSignatureException("registration of the wrong type");
+        }
+        final NonceResponseBean plNonce = reactivation.getPl().getNonce();
+        final NonceResponseBean regNonce = registration.getRegisterUserRequestSignedContentBean() == null
+                ? null : registration.getRegisterUserRequestSignedContentBean().getNonce();
+        if (plNonce == null || regNonce == null || plNonce.getNonce() == null
+                || !plNonce.getNonce().equals(regNonce.getNonce())) {
+            throw new InvalidChatMessageSignatureException("registration nonce differs from the reactivation nonce");
+        }
+        final String registrationJson;
+        try {
+            registrationJson = TkmTextUtils.getJacksonMapper().writeValueAsString(registration);
+        } catch (JsonProcessingException ex) {
+            throw new ChatMessageException(ex);
+        }
+        // its own signature, under its own from (= the reactivation's from, checked above)
+        verifySignedMessage(registrationJson);
+    }
+
+    /**
      * The fingerprint of a purged message (operator ruling 2026-12-10, refusal {@code MESSAGE_PURGED}): SHA3-256 of
      * the {@code message_signature} string (UTF-8; the signature is Base64URL ASCII), lowercase hex, 64 chars. It lets
      * the server refuse a resubmission of a purged message without keeping the message.
@@ -568,13 +602,45 @@ public class ChatCryptoUtils {
     }
 
     /**
-     * Build a signed {@code REACTIVATE_USER} (contract §3.2, R-A):
-     * {@code pl = {nonce, ts, aud?, reactivate: true, reactivates}}.
+     * Build a signed {@code REACTIVATE_USER} (contract v1.4 §3.2, R-A, Q-5) that builds its own registration: an
+     * ordinary {@code REGISTER_USER_SIGNED_REQUEST} from the same wallet, key index and nonce.
      *
-     * @param nonce the server nonce
+     * @param nonce the server nonce (shared by the reactivation and its registration)
      * @param ts the signing moment, ms since the epoch (required)
      * @param aud {@code serverinfo.audience}, or {@code null}
      * @param reactivates the {@link #envelopeHash} of the LATEST deregistration envelope of this identity
+     * @param encryptionPublicKey the registration's encryption public key
+     * @param encryptionPublicKeyType the registration's encryption public key type
+     * @param signIwk the identity wallet
+     * @param signIwkIndex the identity key index
+     * @return the signed envelope
+     * @throws MessageException on a signing failure
+     */
+    public static final ReactivateUserRequestBean getSignedReactivateUserRequest(
+            final NonceResponseBean nonce,
+            final Long ts,
+            final String aud,
+            final String reactivates,
+            final String encryptionPublicKey,
+            final String encryptionPublicKeyType,
+            final InstanceWalletKeystoreInterface signIwk,
+            final int signIwkIndex
+    ) throws MessageException {
+        return getSignedReactivateUserRequest(nonce, ts, aud, reactivates,
+                getSignedRegisterUserRequest(nonce, encryptionPublicKey, encryptionPublicKeyType, signIwk,
+                        signIwkIndex),
+                signIwk, signIwkIndex);
+    }
+
+    /**
+     * Build a signed {@code REACTIVATE_USER} (contract v1.4 §3.2, R-A, Q-5):
+     * {@code pl = {op, nonce, ts, aud?, reactivate: true, reactivates, registration}}.
+     *
+     * @param nonce the server nonce; must be the registration's nonce too
+     * @param ts the signing moment, ms since the epoch (required)
+     * @param aud {@code serverinfo.audience}, or {@code null}
+     * @param reactivates the {@link #envelopeHash} of the LATEST deregistration envelope of this identity
+     * @param registration the identity's own signed {@code REGISTER_USER_SIGNED_REQUEST} (same key, same nonce)
      * @param signIwk the identity wallet
      * @param signIwkIndex the identity key index
      * @return the signed envelope
@@ -585,12 +651,13 @@ public class ChatCryptoUtils {
             final Long ts,
             final String aud,
             final String reactivates,
+            final RegisterUserRequestBean registration,
             final InstanceWalletKeystoreInterface signIwk,
             final int signIwkIndex
     ) throws CryptoMessageException {
         try {
-            final ReactivateUserSignedContentBean pl = new ReactivateUserSignedContentBean(CHAT_MESSAGE_TYPES.REACTIVATE_USER.name(),
-                    nonce, ts, aud, Boolean.TRUE, reactivates);
+            final ReactivateUserSignedContentBean pl = new ReactivateUserSignedContentBean(
+                    CHAT_MESSAGE_TYPES.REACTIVATE_USER.name(), nonce, ts, aud, Boolean.TRUE, reactivates, registration);
             final String signature = SimpleRequestHelper.signChatMessage(
                     SimpleRequestHelper.getCanonicalJson(pl), signIwk, signIwkIndex);
             return new ReactivateUserRequestBean(
@@ -1948,6 +2015,7 @@ public class ChatCryptoUtils {
                         throw new InvalidChatMessageSignatureException("missing pl");
                     }
                     requireSignedOp(reactivateUserRequestBean.getPl().getOp(), reactivateUserRequestBean.getMessageType());
+                    requireReactivationRegistration(reactivateUserRequestBean);
                     jsonCanonical = SimpleRequestHelper.getCanonicalJson(reactivateUserRequestBean.getPl());
                     returnObj = reactivateUserRequestBean;
                 }

@@ -98,7 +98,7 @@ class IdentityTombstoneBeansTest {
         assertEquals(h, ChatCryptoUtils.envelopeHash(
                 TkmTextUtils.getJacksonMapper().readValue(pretty, DeregisterUserRequestBean.class)));
 
-        ReactivateUserRequestBean react = ChatCryptoUtils.getSignedReactivateUserRequest(NONCE, TS + 1, null, h, iwk,
+        ReactivateUserRequestBean react = ChatCryptoUtils.getSignedReactivateUserRequest(NONCE, TS + 1, null, h, "ZW5jX2tleQ..", "RSA4096ENC", iwk,
                 0);
         assertEquals(Boolean.TRUE, react.getPl().getReactivate());
         assertEquals(h, react.getPl().getReactivates());

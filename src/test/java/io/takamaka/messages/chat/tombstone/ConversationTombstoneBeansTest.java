@@ -107,7 +107,7 @@ class ConversationTombstoneBeansTest {
         all.put(CHAT_MESSAGE_TYPES.DEREGISTER_USER, ChatCryptoUtils.getSignedDeregisterUserRequest(NONCE, TS, null,
                 iwk, 0));
         all.put(CHAT_MESSAGE_TYPES.REACTIVATE_USER, ChatCryptoUtils.getSignedReactivateUserRequest(NONCE, TS, null,
-                "00".repeat(32), iwk, 0));
+                "00".repeat(32), "ZW5jX2tleQ..", "RSA4096ENC", iwk, 0));
         all.put(CHAT_MESSAGE_TYPES.REQUEST_KEY_STATUS, ChatCryptoUtils.getSignedRequestKeyStatusRequest(
                 java.util.List.of("a."), TS, null, iwk, 0));
         all.put(CHAT_MESSAGE_TYPES.LEAVE_CONVERSATION, ChatCryptoUtils.getSignedLeaveConversationRequest(CONV, NONCE,

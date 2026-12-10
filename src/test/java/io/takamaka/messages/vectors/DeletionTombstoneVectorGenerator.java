@@ -167,7 +167,9 @@ public final class DeletionTombstoneVectorGenerator {
 
     static ReactivateUserRequestBean reactivate(NonceResponseBean n, long ts, String aud, String reactivates)
             throws Exception {
-        ReactivateUserSignedContentBean pl = new ReactivateUserSignedContentBean(CHAT_MESSAGE_TYPES.REACTIVATE_USER.name(), n, ts, aud, Boolean.TRUE, reactivates);
+        // v1.4 (Q-5): the registration travels inside the signed pl, same key, same nonce
+        ReactivateUserSignedContentBean pl = new ReactivateUserSignedContentBean(
+                CHAT_MESSAGE_TYPES.REACTIVATE_USER.name(), n, ts, aud, Boolean.TRUE, reactivates, registration(n));
         return new ReactivateUserRequestBean(pl, signer, sign(pl), CHAT_MESSAGE_TYPES.REACTIVATE_USER.name(), ED25519);
     }
 
